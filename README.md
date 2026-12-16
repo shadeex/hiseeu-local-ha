@@ -1,0 +1,176 @@
+# Hiseeu Local HA
+
+Akku-WLAN-Kameras hinter einer **Hiseeu / EseeCloud-Basisstation (NVR)** lokal in Home Assistant einbinden — **ohne Cloud**, ohne ONVIF, ohne dass die Kameras ins Internet funken müssen. Das Add-on spricht das native `kp2p`-Protokoll der Station (TCP-Port 10000), holt den H.265-Stream und stellt ihn als lokales RTSP bereit. Die Streams starten **nur bei Bedarf** (on-demand), damit die Akkus geschont werden.
+
+Getestet mit einer ARCCTV/EseeCloud-Basisstation (`AR-D6024`, `monopoly`-Gerät) und 4 Akkukameras auf HAOS (x86-64). Andere EseeCloud/Hiseeu/Juan-Stationen nutzen dasselbe Protokoll und sollten funktionieren.
+
+> ⚠️ **Wichtig:** Der `login_hash` ist das Zugangsgeheimnis deiner Station. Trag ihn nur in die Add-on-Optionen ein, teile ihn nicht öffentlich, und committe ihn nicht in ein Repo.
+
+---
+
+## Wie es funktioniert
+
+```
+Kamera (Akku, H.265)  ──►  Basisstation/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► ffmpeg ► mediamtx)  ──RTSP:8556──►  Home Assistant
+```
+
+- `kp2p.js` meldet sich mit dem `login_hash` an der Station an und liefert den rohen H.265-Stream.
+- `ffmpeg` verpackt ihn ohne Neucodierung (`-c:v copy`) in RTSP.
+- `mediamtx` veröffentlicht pro Kamera einen RTSP-Pfad und startet den Abruf erst, wenn jemand zuschaut (`runOnDemand`), und beendet ihn 10 s nach dem letzten Zuschauer.
+
+---
+
+## Voraussetzungen
+
+- Home Assistant **OS** oder **Supervised** (das Add-on braucht den Supervisor; auf HA Container läuft es nicht).
+- Architektur `amd64` oder `aarch64`.
+- Die Basisstation hängt im selben LAN wie Home Assistant, feste/bekannte IP.
+- Einmalig: ein **Windows- oder Mac-PC mit Wireshark**, um den `login_hash` auszulesen (kein Android nötig).
+
+---
+
+## Schritt 1 — `login_hash` der Station ermitteln (einmalig)
+
+Die Station akzeptiert kein einfaches Klartext-Passwort, sondern einen 32-stelligen Hash, den die offizielle App/CMS beim Login schickt. Diesen Hash liest du einmalig aus dem Netzwerkverkehr der offiziellen Desktop-Software mit.
+
+1. Installiere die offizielle **EseeCloud / IMOU-Lite / „CMS"**-Desktop-App (die, mit der du die Kameras am PC ansiehst) und **Wireshark**.
+2. Starte in Wireshark eine Aufzeichnung auf deiner **LAN-Schnittstelle** (die mit deiner `192.168.x.x`-Adresse).
+3. Setze den Anzeigefilter:
+   ```
+   tcp.port == 10000 && ip.addr == <IP-DEINER-STATION>
+   ```
+4. **Melde dich jetzt in der Desktop-App an bzw. öffne eine Kamera-Live-Ansicht.** In Wireshark erscheinen Pakete zur Station.
+5. Suche das Login-Paket: Rechtsklick auf ein Paket an Port 10000 → *Follow → TCP Stream*. Im Datenstrom taucht ein Block mit der Kennung **`P2PK`** auf; das Login verwendet Befehl **`140` (AUTH3)** mit einem großen Payload. Darin stehen dein Benutzername (`admin`) und direkt dahinter ein **32 Zeichen langer Hex-String** — das ist der `login_hash`.
+   - Der Hash sieht aus wie `0123456789abcdef0123456789abcdef` (Beispiel, nicht deiner).
+6. Notiere dir diesen 32-Zeichen-Hash. Fertig — Wireshark wird nicht mehr gebraucht.
+
+> Hintergrund: Bei `monopoly`-Geräten ist der Hash `md5(eseeid + Geräte-Passwort + "JAE&.^F12")`. Du musst ihn aber nicht selbst berechnen — der mitgeschnittene Wert ist genau das, was die Station akzeptiert.
+
+---
+
+## Schritt 2 — Add-on-Repository hinzufügen und installieren
+
+1. In Home Assistant: **Einstellungen → Add-ons → Add-on-Store**.
+2. Oben rechts **⋮ → Repositories**, URL dieses Repos eintragen:
+   ```
+   https://github.com/shadeex/hiseeu-local-ha
+   ```
+3. Store neu laden, **„Hiseeu Local Cameras"** öffnen und **Installieren** (der erste Build dauert ein paar Minuten, es wird mediamtx geladen und das Node-Image gebaut).
+
+---
+
+## Schritt 3 — Add-on konfigurieren
+
+Im Reiter **Konfiguration** des Add-ons:
+
+```yaml
+nvr_host: "192.168.1.50"     # IP deiner Basisstation
+user: "admin"
+login_hash: "0123...cdef"    # der 32-Zeichen-Hash aus Schritt 1
+rtsp_port: 8556              # Standard; 8554 ist von HAs go2rtc belegt
+substream: true              # true = SD (leicht), false = HD
+cameras:
+  - name: haustuer           # frei wählbar, wird Teil der RTSP-URL
+    channel: 0               # 0 = Kamera 1, 1 = Kamera 2 ...
+  - name: terrasse
+    channel: 1
+```
+
+Speichern und das Add-on **starten**. Im **Log** sollte stehen: `Starte mediamtx auf Port 8556 ...`. Setze unter **Info** den **Start beim Booten** auf *an*.
+
+Schneller Test (optional) von einem Rechner im LAN:
+```
+ffprobe rtsp://<HA-IP>:8556/haustuer
+```
+→ sollte `codec: hevc` und eine Auflösung zeigen. (VLC spielt die reinen H.265-Streams oft nicht ab — das ist kein Fehler, Home Assistant kommt damit klar.)
+
+---
+
+## Schritt 4 — Kameras in Home Assistant einbinden
+
+Die Kameras werden als `ffmpeg`-Kameras über `configuration.yaml` eingebunden. HA erreicht das Add-on intern über `127.0.0.1` (gemeinsames Host-Netzwerk).
+
+```yaml
+# configuration.yaml
+camera:
+  - platform: ffmpeg
+    name: Haustür
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/haustuer
+  - platform: ffmpeg
+    name: Terrasse
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/terrasse
+```
+
+Danach **Entwicklerwerkzeuge → YAML → Konfiguration prüfen**, dann **Core neu starten**. Du hast nun `camera.haustur`, `camera.terrasse` usw.
+
+---
+
+## Schritt 5 — Kacheln ins Dashboard
+
+Pro Kamera eine `tile`-Karte. Antippen öffnet die Live-Ansicht; die Kachel selbst holt kein Dauer-Standbild, das schont den Akku.
+
+```yaml
+type: tile
+entity: camera.haustur
+name: Haustür
+icon: mdi:doorbell-video
+```
+
+---
+
+## Schritt 6 — Klingel-Push mit Standbild (optional, iOS)
+
+Bei Akkukameras schläft die Kamera und braucht nach dem Wecken ein paar Sekunden bis zum ersten Bild. Beim echten Klingeln ist sie durch die Bewegungserkennung meist schon wach. Damit das Foto trotzdem immer kommt, weckt die Automation die Kamera erst und schickt das Bild kurz danach nach:
+
+```yaml
+# als zusätzlicher Zweig in deiner Klingel-Automation (iOS Companion-App)
+sequence:
+  - action: camera.snapshot        # weckt den On-Demand-Stream
+    continue_on_error: true
+    target:
+      entity_id: camera.haustur
+    data:
+      filename: /config/www/klingel_haustuer.jpg
+  - delay: { seconds: 2 }
+  - action: notify.mobile_app_<dein_handy>
+    data:
+      title: "Es klingelt"
+      message: "Jemand steht an der Haustür."
+      data:
+        tag: klingel
+        image: "/api/camera_proxy/camera.haustur"
+        push:
+          interruption-level: time-sensitive
+```
+
+Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mit **demselben `tag`** direkt danach — iOS ersetzt die Meldung dann in-place, sobald das Foto da ist. So ist der Alarm sofort da und das Bild folgt.
+
+> Falls der Ordner `/config/www` noch nicht existiert, einmal anlegen (Datei-Editor-Add-on → Ordner `www` unter `/config`). Für das Push-Bild oben ist er nicht zwingend nötig, weil es über `camera_proxy` geladen wird — der `camera.snapshot` dient nur zum Wecken.
+
+---
+
+## Akku-Hinweise
+
+- Die Streams laufen **on-demand**: Sie starten beim Zuschauen und stoppen 10 s danach. Das Dashboard-Vorschaubild bleibt deshalb leer, bis du die Kamera antippst — normal bei Akkukameras.
+- Ein Standbild aus dem kalten Zustand kann in HAs kurzem 10-s-Zeitfenster scheitern (`Timeout reading image`). Live-Ansicht und das geweckte Klingelbild funktionieren, weil die Kamera dann schon wach ist.
+- `substream: true` (SD) startet schneller und ist leichter als HD.
+
+---
+
+## Fehlersuche
+
+| Symptom | Ursache / Lösung |
+|---|---|
+| Add-on-Log: `login_hash ist leer` | Hash in den Optionen eintragen (Schritt 1/3). |
+| kp2p-Login `-20` | Falscher/alter Hash. Mitschnitt aus Schritt 1 wiederholen. |
+| Kamera bleibt `unavailable` | `nvr_host` prüfen; Station im selben LAN? Port 10000 erreichbar? |
+| RTSP-Konflikt / Port belegt | `rtsp_port` ≠ 8554 lassen (HA-go2rtc belegt 8554). |
+| Standbild-Timeout | Akku-Eigenheit, siehe Akku-Hinweise. Live-Ansicht klappt. |
+
+---
+
+## Credits & Lizenz
+
+- `kp2p.js` aus [hiseeu-c90-unchained](https://github.com/levvy0g/hiseeu-c90-unchained) von **levvy0g** (MIT) — hier mitgeliefert, siehe `hiseeu_local/LICENSE-kp2p`.
+- [mediamtx](https://github.com/bluenviron/mediamtx) von **bluenviron** (MIT) — wird beim Build geladen.
+- Add-on-Wrapper + Anleitung: MIT, siehe `LICENSE`.

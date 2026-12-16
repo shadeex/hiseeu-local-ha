@@ -1,0 +1,7 @@
+# niemals Geheimnisse committen
+*.pass
+hash.txt
+secrets.yaml
+*.pcap
+*.pcapng
+.DS_Store
