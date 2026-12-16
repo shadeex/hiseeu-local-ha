@@ -1,5 +1,7 @@
 # Hiseeu Local HA
 
+🇬🇧 **English:** [README.en.md](README.en.md)
+
 Akku-WLAN-Kameras hinter einer **Hiseeu / EseeCloud-Basisstation (NVR)** lokal in Home Assistant einbinden — **ohne Cloud**, ohne ONVIF, ohne dass die Kameras ins Internet funken müssen. Das Add-on spricht das native `kp2p`-Protokoll der Station (TCP-Port 10000), holt den H.265-Stream und stellt ihn als lokales RTSP bereit. Die Streams starten **nur bei Bedarf** (on-demand), damit die Akkus geschont werden.
 
 Getestet mit einer ARCCTV/EseeCloud-Basisstation (`AR-D6024`, `monopoly`-Gerät) und 4 Akkukameras auf HAOS (x86-64). Andere EseeCloud/Hiseeu/Juan-Stationen nutzen dasselbe Protokoll und sollten funktionieren.

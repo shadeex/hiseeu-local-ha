@@ -1,0 +1,178 @@
+# Hiseeu Local HA
+
+🇩🇪 **Deutsch:** [README.md](README.md)
+
+Bring battery Wi-Fi cameras behind a **Hiseeu / EseeCloud base station (NVR)** into Home Assistant **locally — no cloud**, no ONVIF, no need for the cameras to reach the internet. This add-on speaks the camera system's native `kp2p` protocol (TCP port 10000), pulls the H.265 stream, and republishes it as local RTSP. Streams start **on demand only**, so the batteries are spared.
+
+Tested with an ARCCTV/EseeCloud base station (`AR-D6024`, a `monopoly` device) and 4 battery cameras on HAOS (x86-64). Other EseeCloud/Hiseeu/Juan stations use the same protocol and should work.
+
+> ⚠️ **Important:** The `login_hash` is your station's access secret. Only put it into the add-on options, never share it publicly, and never commit it to a repo.
+
+---
+
+## How it works
+
+```
+Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► ffmpeg ► mediamtx)  ──RTSP:8556──►  Home Assistant
+```
+
+- `kp2p.js` logs in to the station with the `login_hash` and delivers the raw H.265 stream.
+- `ffmpeg` repackages it without re-encoding (`-c:v copy`) into RTSP.
+- `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 10 s after the last viewer leaves.
+
+---
+
+## Requirements
+
+- Home Assistant **OS** or **Supervised** (the add-on needs the Supervisor; it does not run on HA Container).
+- Architecture `amd64` or `aarch64`.
+- The base station is on the same LAN as Home Assistant, with a fixed/known IP.
+- One-time: a **Windows or Mac PC with Wireshark** to read out the `login_hash` (no Android needed).
+
+---
+
+## Step 1 — Find your station's `login_hash` (one-time)
+
+The station does not accept a plain-text password; it expects a 32-character hash that the official app/CMS sends on login. You read this hash once from the network traffic of the official desktop software.
+
+1. Install the official **EseeCloud / IMOU-Lite / "CMS"** desktop app (the one you use to view the cameras on the PC) and **Wireshark**.
+2. In Wireshark, start a capture on your **LAN interface** (the one with your `192.168.x.x` address).
+3. Set the display filter:
+   ```
+   tcp.port == 10000 && ip.addr == <YOUR-STATION-IP>
+   ```
+4. **Now log in to the desktop app or open a camera live view.** Packets to the station appear in Wireshark.
+5. Find the login packet: right-click a packet on port 10000 → *Follow → TCP Stream*. In the stream you'll see a block marked **`P2PK`**; the login uses command **`140` (AUTH3)** with a large payload. Inside it are your username (`admin`) and, right after it, a **32-character hex string** — that is the `login_hash`.
+   - The hash looks like `0123456789abcdef0123456789abcdef` (example, not yours).
+6. Write down that 32-character hash. Done — Wireshark is no longer needed.
+
+> Background: on `monopoly` devices the hash is `md5(eseeid + device_password + "JAE&.^F12")`. You don't have to compute it yourself — the captured value is exactly what the station accepts.
+
+---
+
+## Step 2 — Add the add-on repository and install
+
+1. In Home Assistant: **Settings → Add-ons → Add-on Store**.
+2. Top right **⋮ → Repositories**, add this repo's URL:
+   ```
+   https://github.com/shadeex/hiseeu-local-ha
+   ```
+3. Reload the store, open **"Hiseeu Local Cameras"** and **Install** (the first build takes a few minutes — it downloads mediamtx and builds the Node image).
+
+---
+
+## Step 3 — Configure the add-on
+
+In the add-on's **Configuration** tab:
+
+```yaml
+nvr_host: "192.168.1.50"     # your base station's IP
+user: "admin"
+login_hash: "0123...cdef"    # the 32-char hash from step 1
+rtsp_port: 8556              # default; 8554 is taken by HA's built-in go2rtc
+substream: true              # true = SD (light), false = HD
+cameras:
+  - name: frontdoor          # free to choose, becomes part of the RTSP URL
+    channel: 0               # 0 = camera 1, 1 = camera 2 ...
+  - name: patio
+    channel: 1
+```
+
+Save and **start** the add-on. The **Log** should say: `Starte mediamtx auf Port 8556 ...`. Under **Info**, turn **Start on boot** on.
+
+Quick test (optional) from a machine on the LAN:
+```
+ffprobe rtsp://<HA-IP>:8556/frontdoor
+```
+→ should show `codec: hevc` and a resolution. (VLC often won't play the raw H.265 streams — that's not an error, Home Assistant handles them fine.)
+
+---
+
+## Step 4 — Add the cameras to Home Assistant
+
+The cameras are added as `ffmpeg` cameras via `configuration.yaml`. HA reaches the add-on internally over `127.0.0.1` (shared host network).
+
+```yaml
+# configuration.yaml
+camera:
+  - platform: ffmpeg
+    name: Front Door
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/frontdoor
+  - platform: ffmpeg
+    name: Patio
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/patio
+```
+
+Then **Developer Tools → YAML → Check configuration**, then **Restart Core**. You now have `camera.front_door`, `camera.patio`, etc.
+
+---
+
+## Step 5 — Dashboard tiles
+
+One `tile` card per camera. Tapping opens the live view; the tile itself does not fetch a constant still image, which spares the battery.
+
+```yaml
+type: tile
+entity: camera.front_door
+name: Front Door
+icon: mdi:doorbell-video
+```
+
+---
+
+## Step 6 — Doorbell push with a still image (optional, iOS)
+
+With battery cameras the camera sleeps and needs a few seconds after waking to produce the first frame. On a real doorbell press the camera is usually already awake from motion detection. To make sure the photo still arrives, the automation wakes the camera first and sends the image right after:
+
+```yaml
+# as an extra branch in your doorbell automation (iOS companion app)
+sequence:
+  - action: camera.snapshot        # wakes the on-demand stream
+    continue_on_error: true
+    target:
+      entity_id: camera.front_door
+    data:
+      filename: /config/www/doorbell_frontdoor.jpg
+  - delay: { seconds: 2 }
+  - action: notify.mobile_app_<your_phone>
+    data:
+      title: "Doorbell"
+      message: "Someone is at the front door."
+      data:
+        tag: doorbell
+        image: "/api/camera_proxy/camera.front_door"
+        push:
+          interruption-level: time-sensitive
+```
+
+Tip: send the actual alert immediately (without an image) and this image message with the **same `tag`** right after — iOS then replaces the notification in place once the photo is ready. That way the alert is instant and the picture follows.
+
+> If `/config/www` doesn't exist yet, create it once (File editor add-on → folder `www` under `/config`). For the push image above it isn't strictly required, because the image is loaded via `camera_proxy` — the `camera.snapshot` only serves to wake the camera.
+
+---
+
+## Battery notes
+
+- Streams run **on demand**: they start when watched and stop 10 s later. The dashboard thumbnail therefore stays blank until you tap the camera — normal for battery cameras.
+- A cold-start still image can fail within HA's short 10 s window (`Timeout reading image`). Live view and the woken doorbell photo work because the camera is already awake by then.
+- `substream: true` (SD) starts faster and is lighter than HD.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Add-on log: `login_hash ist leer` | Enter the hash in the options (step 1/3). |
+| kp2p login `-20` | Wrong/stale hash. Redo the capture from step 1. |
+| Camera stays `unavailable` | Check `nvr_host`; same LAN? Port 10000 reachable? |
+| RTSP conflict / port in use | Keep `rtsp_port` ≠ 8554 (HA's go2rtc uses 8554). |
+| Still-image timeout | Battery quirk, see battery notes. Live view works. |
+
+---
+
+## Credits & license
+
+- `kp2p.js` from [hiseeu-c90-unchained](https://github.com/levvy0g/hiseeu-c90-unchained) by **levvy0g** (MIT) — bundled here, see `hiseeu_local/LICENSE-kp2p`.
+- [mediamtx](https://github.com/bluenviron/mediamtx) by **bluenviron** (MIT) — fetched at build time.
+- Add-on wrapper + guide: MIT, see `LICENSE`.
