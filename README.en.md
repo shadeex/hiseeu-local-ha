@@ -4,6 +4,14 @@
 
 Bring battery Wi-Fi cameras behind a **Hiseeu / EseeCloud base station (NVR)** into Home Assistant **locally — no cloud**, no ONVIF, no need for the cameras to reach the internet. This add-on speaks the camera system's native `kp2p` protocol (TCP port 10000), pulls the H.265 stream, and republishes it as local RTSP. Streams start **on demand only**, so the batteries are spared.
 
+**What it does**
+
+- Live view in SD and HD, first picture after about 4 seconds even if the camera is asleep
+- Battery, signal, charging cable, connection and motion as sensors (through MQTT)
+- Battery guard against forgotten live views
+- Sound if you want it (`audio`, off by default)
+- Streams reachable by Home Assistant only, LAN access can be enabled
+
 Tested with an ARCCTV/EseeCloud base station (`AR-D6024`, a `monopoly` device) and 4 battery cameras on HAOS (x86-64). Other EseeCloud/Hiseeu/Juan stations use the same protocol and should work.
 
 > ⚠️ **Important:** The `login_hash` is your station's access secret. Only put it into the add-on options, never share it publicly, and never commit it to a repo.
@@ -98,7 +106,7 @@ ffprobe rtsp://<HA-IP>:8556/frontdoor
 
 ## Step 4 — Add the cameras to Home Assistant
 
-The cameras are added as `ffmpeg` cameras via `configuration.yaml`. HA reaches the add-on internally over `127.0.0.1` (shared host network).
+The SD pictures are added as `ffmpeg` cameras via `configuration.yaml`. HA reaches the add-on internally over `127.0.0.1` (shared host network).
 
 ```yaml
 # configuration.yaml
@@ -113,11 +121,27 @@ camera:
 
 Then **Developer Tools → YAML → Check configuration**, then **Restart Core**. You now have `camera.front_door`, `camera.patio`, etc.
 
+### Adding HD (optional)
+
+Every camera is also available in HD as `<name>_hd`, no restart needed:
+
+1. **Settings → Devices & services → Add integration → Generic Camera**
+2. **Stream source URL:** `rtsp://127.0.0.1:8556/frontdoor_hd`, with **TCP** as the RTSP transport in the advanced options
+3. **Still image URL:** a placeholder picture, so that thumbnails do not wake the camera. Put [`extras/kamera_schlaeft.svg`](extras/kamera_schlaeft.svg) into `/config/www/` and enter `http://127.0.0.1:8123/local/kamera_schlaeft.svg`. If your Home Assistant uses HTTPS, take `https://` and turn off SSL certificate verification. If the `www` folder did not exist before, restart once.
+
+The station only serves a few HD pictures at a time (tested: two). Beyond that the HD path delivers the SD picture automatically. SD is enough for doorbell photos.
+
+### Sensors
+
+With an MQTT broker (e.g. the **Mosquitto** app) and the MQTT integration running, one device per camera appears by itself with battery, signal, charging cable, connection and motion. The values come from the station, no camera picture is requested for them.
+
+> The motion sensor is not confirmed in daily use yet: the station provides the value, but whether it switches reliably on every movement is still open. Do not rely on it yet.
+
 ---
 
 ## Step 5 — Dashboard tiles
 
-One `tile` card per camera. Tapping opens the live view; the tile itself does not fetch a constant still image, which spares the battery.
+One `tile` card per camera. Tapping opens the live view; the tile itself does not fetch a constant still image, which spares the battery. The overview under **Media → Camera**, however, loads a thumbnail of every camera and wakes them all.
 
 ```yaml
 type: tile
@@ -164,7 +188,7 @@ Tip: send the actual alert immediately (without an image) and this image message
 - Streams run **on demand**: they start when watched and stop 25 s later. The dashboard thumbnail therefore stays blank until you tap the camera — normal for battery cameras.
 - After `max_minutes` in one go the **battery guard** kicks in: the stream ends and the camera stays closed until nobody has asked for it for 1 minute. After several stops in a row this becomes 5, 15 and 60 minutes. A forgotten open dashboard can no longer keep the camera awake.
 - The first picture takes as long as the camera needs to wake up, typically 3–5 s.
-- `substream: true` (SD) starts faster and is lighter than HD.
+- SD is much smaller than HD and needs less radio bandwidth. Both start equally fast.
 
 ---
 
@@ -177,6 +201,8 @@ Tip: send the actual alert immediately (without an image) and this image message
 | Camera stays `unavailable` | Check `nvr_host`; same LAN? Port 10000 reachable? |
 | RTSP conflict / port in use | Keep `rtsp_port` ≠ 8554 (HA's go2rtc uses 8554). |
 | Still-image timeout | Check the radio link between camera and station; should be rare since 0.2.0. |
+| HD camera only shows SD, log: `keinen HD-Platz frei` | Two HD pictures are already running. Close one, wait about a minute, open it again. |
+| Sensors missing, log: `Kein MQTT-Broker gefunden` | Install and start Mosquitto, then restart this app. |
 | Log: `Akku-Bremse aktiv` | The battery guard is on because a live view is still open somewhere. Close it, wait a moment, open it again. |
 | VLC on the LAN stopped working with 0.2.0 | Set `lan_access: true` and restart the add-on. |
 

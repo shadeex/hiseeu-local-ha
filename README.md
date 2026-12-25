@@ -4,6 +4,14 @@
 
 Akku-WLAN-Kameras hinter einer **Hiseeu / EseeCloud-Basisstation (NVR)** lokal in Home Assistant einbinden — **ohne Cloud**, ohne ONVIF, ohne dass die Kameras ins Internet funken müssen. Das Add-on spricht das native `kp2p`-Protokoll der Station (TCP-Port 10000), holt den H.265-Stream und stellt ihn als lokales RTSP bereit. Die Streams starten **nur bei Bedarf** (on-demand), damit die Akkus geschont werden.
 
+**Das kann es**
+
+- Live-Bild in SD und HD, das erste Bild kommt nach etwa 4 Sekunden, auch wenn die Kamera schläft
+- Akku, Signal, Ladekabel, Verbindung und Bewegungsmelder als Sensoren (über MQTT)
+- Akku-Bremse gegen vergessene Live-Bilder
+- Ton auf Wunsch (`audio`, ab Werk aus)
+- Streams nur für Home Assistant erreichbar, das Heimnetz lässt sich freischalten
+
 Getestet mit einer ARCCTV/EseeCloud-Basisstation (`AR-D6024`, `monopoly`-Gerät) und 4 Akkukameras auf HAOS (x86-64). Andere EseeCloud/Hiseeu/Juan-Stationen nutzen dasselbe Protokoll und sollten funktionieren.
 
 > ⚠️ **Wichtig:** Der `login_hash` ist das Zugangsgeheimnis deiner Station. Trag ihn nur in die Add-on-Optionen ein, teile ihn nicht öffentlich, und committe ihn nicht in ein Repo.
@@ -98,7 +106,7 @@ ffprobe rtsp://<HA-IP>:8556/haustuer
 
 ## Schritt 4 — Kameras in Home Assistant einbinden
 
-Die Kameras werden als `ffmpeg`-Kameras über `configuration.yaml` eingebunden. HA erreicht das Add-on intern über `127.0.0.1` (gemeinsames Host-Netzwerk).
+Die SD-Bilder werden als `ffmpeg`-Kameras über `configuration.yaml` eingebunden. HA erreicht das Add-on intern über `127.0.0.1` (gemeinsames Host-Netzwerk).
 
 ```yaml
 # configuration.yaml
@@ -113,11 +121,27 @@ camera:
 
 Danach **Entwicklerwerkzeuge → YAML → Konfiguration prüfen**, dann **Core neu starten**. Du hast nun `camera.haustur`, `camera.terrasse` usw.
 
+### HD dazu (optional)
+
+Jede Kamera gibt es zusätzlich in HD unter `<name>_hd`, dafür ist kein Neustart nötig:
+
+1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Generische Kamera**
+2. **Stream-Quell-URL:** `rtsp://127.0.0.1:8556/haustuer_hd`, unter *Weitere Optionen* **TCP** als RTSP-Transport
+3. **Standbild-URL:** ein Platzhalterbild, damit Vorschaubilder die Kamera nicht wecken. Lege dafür [`extras/kamera_schlaeft.svg`](extras/kamera_schlaeft.svg) nach `/config/www/` und trage `http://127.0.0.1:8123/local/kamera_schlaeft.svg` ein. Läuft dein Home Assistant mit HTTPS, nimm `https://` und schalte *SSL-Zertifikat überprüfen* aus. Gab es den Ordner `www` vorher nicht, einmal neu starten.
+
+Die Station gibt nur wenige HD-Bilder gleichzeitig ab (getestet: zwei). Ab dem nächsten liefert der HD-Pfad automatisch das SD-Bild. Für Klingelfotos reicht SD.
+
+### Sensoren
+
+Läuft ein MQTT-Broker (z. B. die App **Mosquitto**) samt MQTT-Integration, erscheint pro Kamera von selbst ein Gerät mit Akku, Signal, Ladekabel, Verbindung und Bewegung. Die Werte kommen von der Station, ein Kamerabild wird dafür nicht angefordert.
+
+> Der Bewegungssensor ist noch nicht im Alltag bestätigt: Die Station liefert den Wert, aber ob er bei jeder Bewegung zuverlässig umspringt, ist offen. Verlass dich noch nicht darauf.
+
 ---
 
 ## Schritt 5 — Kacheln ins Dashboard
 
-Pro Kamera eine `tile`-Karte. Antippen öffnet die Live-Ansicht; die Kachel selbst holt kein Dauer-Standbild, das schont den Akku.
+Pro Kamera eine `tile`-Karte. Antippen öffnet die Live-Ansicht; die Kachel selbst holt kein Dauer-Standbild, das schont den Akku. Die Übersicht unter **Medien → Kamera** lädt dagegen von jeder Kamera ein Vorschaubild und weckt sie damit alle.
 
 ```yaml
 type: tile
@@ -164,7 +188,7 @@ Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mi
 - Die Streams laufen **on-demand**: Sie starten beim Zuschauen und stoppen 25 s danach. Das Dashboard-Vorschaubild bleibt deshalb leer, bis du die Kamera antippst — normal bei Akkukameras.
 - Nach `max_minutes` am Stück greift die **Akku-Bremse**: Der Stream endet und die Kamera bleibt zu, bis 1 Minute lang niemand mehr anfragt. Bei mehreren Bremsungen hintereinander sind es 5, 15 und 60 Minuten. So hält ein vergessenes, offenes Dashboard die Kamera nicht wach.
 - Bis zum ersten Bild vergehen so viele Sekunden, wie die Kamera zum Aufwachen braucht, typisch 3–5 s.
-- `substream: true` (SD) startet schneller und ist leichter als HD.
+- SD ist deutlich kleiner als HD und braucht weniger Funk. Beim Start sind beide gleich schnell.
 
 ---
 
@@ -177,6 +201,8 @@ Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mi
 | Kamera bleibt `unavailable` | `nvr_host` prüfen; Station im selben LAN? Port 10000 erreichbar? |
 | RTSP-Konflikt / Port belegt | `rtsp_port` ≠ 8554 lassen (HA-go2rtc belegt 8554). |
 | Standbild-Timeout | Funkverbindung zwischen Kamera und Station prüfen; ab 0.2.0 sollte das selten sein. |
+| HD-Kamera zeigt nur SD, Log: `keinen HD-Platz frei` | Es laufen schon zwei HD-Bilder. Eines schließen, etwa eine Minute warten, neu öffnen. |
+| Sensoren fehlen, Log: `Kein MQTT-Broker gefunden` | Mosquitto installieren und starten, danach diese App neu starten. |
 | Log: `Akku-Bremse aktiv` | Irgendwo ist noch ein Live-Bild offen. Schließen, kurz warten, neu öffnen. |
 | VLC im Heimnetz geht seit 0.2.0 nicht mehr | `lan_access: true` setzen und die App neu starten. |
 
