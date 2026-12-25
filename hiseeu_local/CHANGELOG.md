@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Neu in Home Assistant pro Kamera: Akku, Signal, Ladekabel, Verbindung und Bewegungsmelder. Die Sensoren erscheinen von selbst, sobald ein MQTT-Broker (z. B. die App Mosquitto) läuft.
+- Die Werte kommen direkt von der Station über eine Sitzung ohne Video. Es wird dafür kein Kamerabild angefordert.
+- Neue Option `status_interval`: Abstand der Abfragen in Sekunden (Standard 5, 0 = aus).
+- Neues optionales Feld `label` pro Kamera: der Name, unter dem das Gerät in Home Assistant erscheint.
+
 ## 0.3.0
 
 - Fehler aus 0.2.0 behoben: Das Live-Bild in Home Assistant riss nach einiger Zeit ab („Timestamp discontinuity“). Die App schickt das Bild jetzt selbst weiter statt über ffmpeg und übernimmt dabei die Zeitstempel der Kamera.

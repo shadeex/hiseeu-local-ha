@@ -3,6 +3,9 @@ const fs = require('fs');
 
 const DATA_DIR = process.env.HISEEU_DATA || '/data';
 
+// haustuer_vorne -> Haustuer Vorne
+const title = (name) => String(name).split(/[_-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+
 function load() {
   const o = JSON.parse(fs.readFileSync(`${DATA_DIR}/options.json`, 'utf8'));
   return {
@@ -15,7 +18,8 @@ function load() {
     maxMinutes: o.max_minutes === undefined || o.max_minutes === null ? 5 : Number(o.max_minutes),
     lanAccess: o.lan_access === true,
     audio: o.audio === true,
-    cameras: (o.cameras || []).map((c) => ({ name: String(c.name), channel: Number(c.channel) })),
+    statusInterval: o.status_interval === undefined || o.status_interval === null ? 5 : Number(o.status_interval),
+    cameras: (o.cameras || []).map((c) => ({ name: String(c.name), channel: Number(c.channel), label: c.label ? String(c.label) : title(c.name) })),
   };
 }
 

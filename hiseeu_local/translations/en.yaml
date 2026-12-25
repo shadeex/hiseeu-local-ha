@@ -23,6 +23,9 @@ configuration:
   lan_access:
     name: Access from the home network
     description: Off = only Home Assistant can reach the streams. On = any device in the network can watch them without a password.
+  status_interval:
+    name: Status query (seconds)
+    description: How often battery, signal and motion are read. Needs an MQTT broker. 0 turns it off.
   diagnose:
     name: Diagnostics at start
     description: Queries the station once, read-only (battery, signal, capabilities), and writes the result to the log.

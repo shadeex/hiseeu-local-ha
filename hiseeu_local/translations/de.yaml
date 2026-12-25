@@ -23,9 +23,12 @@ configuration:
   lan_access:
     name: Zugriff aus dem Heimnetz
     description: Aus = nur Home Assistant kommt an die Streams. An = jedes Gerät im Netz kann sie ohne Passwort ansehen.
+  status_interval:
+    name: Statusabfrage (Sekunden)
+    description: Abstand der Abfragen für Akku, Signal und Bewegungsmelder. Braucht einen MQTT-Broker. 0 schaltet sie aus.
   diagnose:
     name: Diagnose beim Start
     description: Fragt die Station einmal nur lesend ab (Akku, Signal, Fähigkeiten) und schreibt das Ergebnis ins Log.
   cameras:
     name: Kameras
-    description: Name (Buchstaben, Ziffern, - und _) und Kanal, 0 = Kamera 1.
+    description: Name (Buchstaben, Ziffern, - und _) und Kanal, 0 = Kamera 1. Optional label als Anzeigename.

@@ -19,6 +19,7 @@ Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──
 - `kp2p.js` logs in to the station with the `login_hash` and delivers the raw H.265 stream.
 - `rtsp.js` repackages it without re-encoding into RTSP and keeps the camera's own timestamps.
 - `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 25 s after the last viewer leaves.
+- `status.js` asks the station (no video) for battery, signal, charging cable and motion and creates the sensors in Home Assistant through MQTT.
 - A **battery guard** ends streams that run for too long in one go (default: 5 minutes).
 
 ---
@@ -75,10 +76,12 @@ substream: true              # true = SD (light), false = HD
 audio: false                 # true = include sound if the camera provides any
 max_minutes: 5               # battery guard: max. minutes in one go, 0 = off
 lan_access: false            # true = streams open to the whole home network, no password
+status_interval: 5           # read battery, signal, motion every 5 s (needs MQTT), 0 = off
 diagnose: false              # true = query the station once at start, result in the log
 cameras:
   - name: frontdoor          # free to choose, becomes part of the RTSP URL
     channel: 0               # 0 = camera 1, 1 = camera 2 ...
+    label: Front door        # optional, display name of the sensors
   - name: patio
     channel: 1
 ```

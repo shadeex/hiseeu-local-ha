@@ -19,6 +19,7 @@ Kamera (Akku, H.265)  ──►  Basisstation/NVR  ──kp2p/TCP 10000──►
 - `kp2p.js` meldet sich mit dem `login_hash` an der Station an und liefert den rohen H.265-Stream.
 - `rtsp.js` verpackt ihn ohne Neucodierung in RTSP und behält dabei die Zeitstempel der Kamera.
 - `mediamtx` veröffentlicht pro Kamera einen RTSP-Pfad und startet den Abruf erst, wenn jemand zuschaut (`runOnDemand`), und beendet ihn 25 s nach dem letzten Zuschauer.
+- `status.js` fragt die Station ohne Video nach Akku, Signal, Ladekabel und Bewegungsmelder und legt dafür per MQTT Sensoren in Home Assistant an.
 - Eine **Akku-Bremse** beendet Streams, die zu lange am Stück laufen (Standard: 5 Minuten).
 
 ---
@@ -75,10 +76,12 @@ substream: true              # true = SD (leicht), false = HD
 audio: false                 # true = Ton mitsenden, falls die Kamera welchen liefert
 max_minutes: 5               # Akku-Bremse: max. Minuten am Stück, 0 = aus
 lan_access: false            # true = Streams im ganzen Heimnetz, ohne Passwort
+status_interval: 5           # Akku, Signal, Bewegung alle 5 s abfragen (braucht MQTT), 0 = aus
 diagnose: false              # true = Station beim Start einmal abfragen, Ergebnis im Log
 cameras:
   - name: haustuer           # frei wählbar, wird Teil der RTSP-URL
     channel: 0               # 0 = Kamera 1, 1 = Kamera 2 ...
+    label: Haustür           # optional, Anzeigename der Sensoren
   - name: terrasse
     channel: 1
 ```
