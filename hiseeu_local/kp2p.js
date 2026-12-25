@@ -3,7 +3,8 @@
 // Zero npm dependencies (Node.js >= 18). Outputs raw Annex-B H.265/H.264 to stdout or a file.
 //
 // Based on hiseeu-c90-unchained by levvy0g (MIT, see LICENSE-kp2p). Changed for this app:
-// --prime-ms (keep the first key frame for late viewers), env.sink and env.password for in-process use.
+// --prime-ms (keep the first key frame for late viewers), env.sink and env.password for in-process use,
+// env.onLogin (status queries without video), log line when a camera sends audio.
 //
 // Usage:
 //   node kp2p.js --host 192.168.1.50 --hello
@@ -1166,6 +1167,7 @@ async function startClient(opts, env = {}) {
       jsonObj,
       triedSetup2: false,
       timer: null,
+      limit: Number(args.limit || 500),
     };
     entry.timer = setTimeout(() => {
       const idx = pendingControls.indexOf(entry);
@@ -1177,7 +1179,7 @@ async function startClient(opts, env = {}) {
     pendingControls.push(entry);
     // Hardware-verified on C90 Z-IOT V1.0.1.55 / FW 5.11.32.0: SETUP_REQ (80) over IOT_CMD.DATA
     sendApi(API_CMD.SETUP_REQ, buildSetupLegacyPayload(jsonObj), false);
-    logFn(`control: sent SETUP_REQ action=${action} on=${on}`);
+    if (action !== 'get') logFn(`control: sent SETUP_REQ action=${action} on=${on}`);
     return undefined;
   };
 
@@ -1261,7 +1263,12 @@ async function startClient(opts, env = {}) {
     audioOut.write(data);
   };
 
+  let audioSeen = false;
   const deliverFrame = (data, frameType, codec) => {
+    if (frameType === 0 && !audioSeen) {
+      audioSeen = true;
+      logFn(`camera sends audio: codec=${codec}${isAdtsFrame(data) ? ' (ADTS)' : ''}, ${data.length} bytes per frame`);
+    }
     if (frameType === 0) writeAudioFrame(data, codec);
     else writeVideoFrame(data, frameType);
   };
@@ -1294,6 +1301,16 @@ async function startClient(opts, env = {}) {
           return shutdown(2, `login refused (cmd=${cmd} code=${result})`);
         }
         logFn(`login OK (${cmd === API_CMD.AUTH3_RSP ? 'auth3' : 'auth'})`);
+        if (env.onLogin) {
+          // Session without video: does not ask any camera to stream, so nothing wakes up.
+          liveReady = true;
+          env.onLogin({
+            request: (jsonObj) => new Promise((resolve) => {
+              handleControl({ reply: resolve }, { raw_json: jsonObj, action: 'get', limit: 65536 });
+            }),
+          });
+          return;
+        }
         const req = Buffer.alloc(12);
         req.writeUInt32LE(channel, 0);
         req.writeUInt32LE(stream, 4);
@@ -1336,9 +1353,9 @@ async function startClient(opts, env = {}) {
           let respText = '';
           if (cmd === API_CMD.SETUP_RSP && pkt.length >= 28) {
             const dlen = pkt.readUInt32LE(24);
-            respText = pkt.subarray(28, Math.min(pkt.length, 28 + dlen)).toString('utf8').replace(/\0+$/, '').slice(0, 500);
+            respText = pkt.subarray(28, Math.min(pkt.length, 28 + dlen)).toString('utf8').replace(/\0+$/, '').slice(0, entry.limit);
           } else if (pkt.length > 60) {
-            respText = pkt.subarray(60).toString('utf8').replace(/\0+$/, '').slice(0, 500);
+            respText = pkt.subarray(60).toString('utf8').replace(/\0+$/, '').slice(0, entry.limit);
           }
           entry.ctx.reply({
             ok: result === 0,
@@ -1467,7 +1484,7 @@ async function startClient(opts, env = {}) {
   };
 
   const connectTimer = setTimeout(() => {
-    if (!streamStartedAt && !helloOnly) shutdown(1, 'timeout waiting for video');
+    if (!streamStartedAt && !helloOnly && !env.onLogin) shutdown(1, 'timeout waiting for video');
   }, CONNECT_TIMEOUT_MS);
   connectTimer.unref();
   timers.add(connectTimer);

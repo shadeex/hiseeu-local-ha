@@ -6,16 +6,19 @@ const { load } = require('./settings.js');
 const s = load();
 const local = ['127.0.0.1', '::1'];
 const paths = {};
-for (const cam of s.cameras) {
-  paths[cam.name] = {
-    runOnDemand: `node ${__dirname}/stream.js ${cam.name}`,
+const addPath = (name, args) => {
+  paths[name] = {
+    runOnDemand: `node ${__dirname}/stream.js ${args}`,
     runOnDemandRestart: false,
     runOnDemandStartTimeout: '15s',
     // Laenger als die 10 s, nach denen Home Assistant einen Fehlversuch wiederholt.
     // Sonst schaltet die Kamera genau dann ab, wenn der naechste Versuch kommt.
     runOnDemandCloseAfter: '25s',
   };
-}
+};
+for (const cam of s.cameras) addPath(cam.name, cam.name);
+// Zusaetzlich jede Kamera in HD, wird ebenfalls erst beim Zuschauen gestartet
+for (const cam of s.cameras) if (!paths[`${cam.name}_hd`]) addPath(`${cam.name}_hd`, `${cam.name} hd`);
 
 process.stdout.write(`${JSON.stringify({
   logLevel: 'info',

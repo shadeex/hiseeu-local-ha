@@ -16,7 +16,7 @@ RUN set -eu; \
     tar -xzf /tmp/m.tar.gz -C /usr/local/bin mediamtx; \
     rm -f /tmp/m.tar.gz; \
     chmod +x /usr/local/bin/mediamtx
-COPY kp2p.js brake.js settings.js config.js stream.js /app/
+COPY kp2p.js brake.js settings.js config.js stream.js diagnose.js /app/
 COPY run.sh /run.sh
 RUN chmod a+x /run.sh
 CMD [ "/run.sh" ]

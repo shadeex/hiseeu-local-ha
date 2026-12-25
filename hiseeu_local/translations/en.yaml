@@ -20,6 +20,9 @@ configuration:
   lan_access:
     name: Access from the home network
     description: Off = only Home Assistant can reach the streams. On = any device in the network can watch them without a password.
+  diagnose:
+    name: Diagnostics at start
+    description: Queries the station once, read-only (battery, signal, capabilities), and writes the result to the log.
   cameras:
     name: Cameras
     description: Name (letters, digits, - and _) and channel, 0 = camera 1.

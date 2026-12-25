@@ -74,6 +74,7 @@ rtsp_port: 8556              # Standard; 8554 ist von HAs go2rtc belegt
 substream: true              # true = SD (leicht), false = HD
 max_minutes: 5               # Akku-Bremse: max. Minuten am Stück, 0 = aus
 lan_access: false            # true = Streams im ganzen Heimnetz, ohne Passwort
+diagnose: false              # true = Station beim Start einmal abfragen, Ergebnis im Log
 cameras:
   - name: haustuer           # frei wählbar, wird Teil der RTSP-URL
     channel: 0               # 0 = Kamera 1, 1 = Kamera 2 ...

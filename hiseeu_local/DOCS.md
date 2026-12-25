@@ -11,10 +11,11 @@ Die Streams werden nur bei Bedarf gestartet (akkuschonend).
 - `substream`: `true` = SD-Stream (leicht), `false` = HD.
 - `max_minutes`: Akku-Bremse. So viele Minuten darf eine Kamera am Stück laufen (Standard `5`, `0` = aus).
 - `lan_access`: `false` = nur Home Assistant erreicht die Streams, `true` = das ganze Heimnetz, ohne Passwort.
+- `diagnose`: `true` = beim Start einmal abfragen, was die Station über Akku, Signal und Fähigkeiten verrät (Ergebnis im Log, nur lesend).
 - `cameras`: Liste aus `name` und `channel` (0 = Kamera 1, 1 = Kamera 2 ...).
 
 ## Nutzung
-Home Assistant erreicht die Streams über `rtsp://127.0.0.1:8556/<name>`.
+Home Assistant erreicht die Streams über `rtsp://127.0.0.1:8556/<name>`, in HD über `rtsp://127.0.0.1:8556/<name>_hd`.
 Mit `lan_access: true` geht es auch von anderen Geräten: `rtsp://<HA-IP>:8556/<name>`.
 
 ## Akku-Bremse

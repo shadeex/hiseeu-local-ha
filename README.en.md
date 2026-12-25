@@ -74,6 +74,7 @@ rtsp_port: 8556              # default; 8554 is taken by HA's built-in go2rtc
 substream: true              # true = SD (light), false = HD
 max_minutes: 5               # battery guard: max. minutes in one go, 0 = off
 lan_access: false            # true = streams open to the whole home network, no password
+diagnose: false              # true = query the station once at start, result in the log
 cameras:
   - name: frontdoor          # free to choose, becomes part of the RTSP URL
     channel: 0               # 0 = camera 1, 1 = camera 2 ...

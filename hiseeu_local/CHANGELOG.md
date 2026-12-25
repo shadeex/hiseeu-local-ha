@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Jede Kamera gibt es zusätzlich in HD unter `<name>_hd`, ebenfalls nur bei Bedarf.
+- Neue Option `diagnose`: Die App fragt die Station beim Start einmal ab, was sie über Akku, Signal, Aufnahme und Fähigkeiten verrät, und schreibt es ins Log. Nur lesend, ohne die Kameras zu wecken, Kennungen und Zugangsdaten werden ausgeblendet.
+- Das Log zeigt, ob und in welchem Format eine Kamera Ton sendet.
+
 ## 0.2.0
 
 **Schneller und zuverlässiger**

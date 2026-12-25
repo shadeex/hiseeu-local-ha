@@ -10,11 +10,13 @@ const { load, DATA_DIR } = require('./settings.js');
 
 const PRIME_MS = 600; // so lange haben die Zuschauer Zeit, sich zu verbinden, bevor es live weitergeht
 
-const name = process.argv[2];
+const camName = process.argv[2];
+const hd = process.argv[3] === 'hd';
+const name = hd ? `${camName}_hd` : camName; // RTSP-Pfad
 const log = (msg) => process.stderr.write(`[${name}] ${msg}\n`);
 
 const s = load();
-const cam = s.cameras.find((c) => c.name === name);
+const cam = s.cameras.find((c) => c.name === camName);
 if (!cam) {
   log('Kamera ist in den Optionen nicht eingetragen');
   process.exit(1);
@@ -70,7 +72,7 @@ process.on('SIGINT', () => finish(0));
 process.on('SIGTERM', () => finish(0));
 
 startClient({
-  host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: s.stream, 'prime-ms': PRIME_MS,
+  host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: hd ? 0 : s.stream, 'prime-ms': PRIME_MS,
 }, {
   log,
   password: s.loginHash,
