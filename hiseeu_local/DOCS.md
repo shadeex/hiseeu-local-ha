@@ -20,6 +20,9 @@ Die Streams werden nur bei Bedarf gestartet (akkuschonend).
 Home Assistant erreicht die Streams über `rtsp://127.0.0.1:8556/<name>`, in HD über `rtsp://127.0.0.1:8556/<name>_hd`.
 Mit `lan_access: true` geht es auch von anderen Geräten: `rtsp://<HA-IP>:8556/<name>`.
 
+Die Station gibt nur wenige HD-Bilder gleichzeitig ab (getestet: zwei). Ist kein Platz frei, liefert der
+HD-Pfad das SD-Bild.
+
 ## Sensoren
 Läuft in Home Assistant ein MQTT-Broker, legt die App pro Kamera ein Gerät an: Akku, Signal, Ladekabel,
 Verbindung und Bewegung (PIR), jeweils soweit die Station den Wert liefert. Für die Abfrage wird kein Bild

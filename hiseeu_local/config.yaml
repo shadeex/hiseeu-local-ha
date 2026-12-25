@@ -1,5 +1,5 @@
 name: Hiseeu Local Cameras
-version: "0.4.0"
+version: "0.4.1"
 slug: hiseeu_local
 description: Lokale RTSP-Streams fuer Hiseeu/EseeCloud-Kameras ueber kp2p, ohne Cloud
 url: https://github.com/shadeex/hiseeu-local-ha

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Die Station gibt nur wenige HD-Bilder gleichzeitig ab (getestet: zwei). Ist kein Platz frei, zeigt der HD-Pfad jetzt SD statt gar nichts.
+- Lehnt die Station ein Bild ab, versucht es die App sofort erneut statt nach 8 Sekunden.
+
 ## 0.4.0
 
 - Neu in Home Assistant pro Kamera: Akku, Signal, Ladekabel, Verbindung und Bewegungsmelder. Die Sensoren erscheinen von selbst, sobald ein MQTT-Broker (z. B. die App Mosquitto) läuft.

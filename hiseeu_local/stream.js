@@ -100,6 +100,7 @@ function onFrame(f) {
 // --- Verbindung zur Station ------------------------------------------------
 let client = null;
 let retries = 0;
+let quality = hd ? 0 : s.stream; // 0 = HD, 1 = SD
 let connectedAt = 0;
 
 function finish(code, reason) {
@@ -114,6 +115,13 @@ function finish(code, reason) {
 function onEnd(code) {
   client = null;
   if (ending) return process.exit(process.exitCode || 0);
+  // Die Station gibt nur wenige HD-Bilder gleichzeitig ab. Lieber SD zeigen als gar nichts.
+  if (code === 7 && quality === 0 && !opening) {
+    log('Station hat keinen HD-Platz frei, zeige SD');
+    quality = 1;
+    setTimeout(connect, 200);
+    return;
+  }
   if (Date.now() - connectedAt > 20000) retries = 0;
   retries += 1;
   if (code === 2) return finish(1, 'Anmeldung abgelehnt, bitte den Login-Hash pruefen');
@@ -126,7 +134,7 @@ function connect() {
   if (ending) return;
   connectedAt = Date.now();
   startClient({
-    host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: hd ? 0 : s.stream, 'stall-ms': STALL_MS,
+    host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: quality, 'stall-ms': STALL_MS, 'refuse-ms': 200,
   }, {
     log, password: s.loginHash, onFrame, exit: onEnd,
   }).then((c) => {

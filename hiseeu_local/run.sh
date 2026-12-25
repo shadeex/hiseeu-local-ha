@@ -20,6 +20,6 @@ if [ "$(bashio::config 'status_interval')" != "0" ]; then
     MQTT_PASSWORD=$(bashio::services mqtt "password")
   fi
   # Neustart nach einem Absturz, aber nicht, wenn es sich ordentlich beendet (kein Broker)
-  (export APP_VERSION="$(bashio::addon.version)"; until node /app/status.js; do sleep 30; done) &
+  (export APP_VERSION="$(bashio::app.version)"; until node /app/status.js; do sleep 30; done) &
 fi
 exec mediamtx /data/mediamtx.yml

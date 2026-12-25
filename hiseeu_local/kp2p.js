@@ -4,7 +4,7 @@
 //
 // Based on hiseeu-c90-unchained by levvy0g (MIT, see LICENSE-kp2p). Changed for this app:
 // env.onFrame (frames with the camera's own time instead of a raw byte stream), env.password,
-// env.onLogin (status queries without video), --stall-ms, log line when a camera sends audio.
+// env.onLogin (status queries without video), --stall-ms, --refuse-ms, log line when a camera sends audio.
 //
 // Usage:
 //   node kp2p.js --host 192.168.1.50 --hello
@@ -1302,8 +1302,8 @@ async function startClient(opts, env = {}) {
       if (cmd === API_CMD.LIVE_RSP) {
         if (result !== 0) {
           streamRejected = true;
-          logFn(`live stream refused (code=${result}), retrying later`);
-          timers.add(setTimeout(() => shutdown(7, 'stopped after stream refusal'), STALL_LIMIT_MS));
+          logFn(`live stream refused (code=${result})`);
+          timers.add(setTimeout(() => shutdown(7), Number(opts['refuse-ms'] || STALL_LIMIT_MS)));
           return;
         }
         liveReady = true;
