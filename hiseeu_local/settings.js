@@ -14,6 +14,7 @@ function load() {
     stream: o.substream === false ? 0 : 1,
     maxMinutes: o.max_minutes === undefined || o.max_minutes === null ? 5 : Number(o.max_minutes),
     lanAccess: o.lan_access === true,
+    audio: o.audio === true,
     cameras: (o.cameras || []).map((c) => ({ name: String(c.name), channel: Number(c.channel) })),
   };
 }

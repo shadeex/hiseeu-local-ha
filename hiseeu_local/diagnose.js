@@ -65,7 +65,7 @@ function overKp2p() {
     startClient({ host: s.host, port: s.nvrPort, user: s.user, ch: 0, stream: 1 }, {
       log: () => {},
       password: s.loginHash,
-      sink: { on() {}, write() {}, end() {} },
+      onFrame: () => {},
       exit: (code) => resolve(code),
       onLogin: async ({ request }) => {
         log('Anmeldung an der Station klappt');

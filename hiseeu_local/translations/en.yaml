@@ -14,6 +14,9 @@ configuration:
   substream:
     name: Use SD stream
     description: On = smaller picture, faster and lighter. Off = HD.
+  audio:
+    name: Send audio
+    description: Includes the camera's sound if it provides any (AAC).
   max_minutes:
     name: Battery guard (minutes)
     description: How long a camera may stream in one go before it is allowed to sleep. 0 turns the guard off.

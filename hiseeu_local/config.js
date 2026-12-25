@@ -10,6 +10,7 @@ const addPath = (name, args) => {
   paths[name] = {
     runOnDemand: `node ${__dirname}/stream.js ${args}`,
     runOnDemandRestart: false,
+    useAbsoluteTimestamp: s.audio, // haelt Bild und Ton zusammen, Uhr kommt aus den Sender Reports von rtsp.js
     runOnDemandStartTimeout: '15s',
     // Laenger als die 10 s, nach denen Home Assistant einen Fehlversuch wiederholt.
     // Sonst schaltet die Kamera genau dann ab, wenn der naechste Versuch kommt.

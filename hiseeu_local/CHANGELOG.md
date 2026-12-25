@@ -2,9 +2,13 @@
 
 ## 0.3.0
 
+- Fehler aus 0.2.0 behoben: Das Live-Bild in Home Assistant riss nach einiger Zeit ab („Timestamp discontinuity“). Die App schickt das Bild jetzt selbst weiter statt über ffmpeg und übernimmt dabei die Zeitstempel der Kamera.
+- Setzt eine Kamera kurz aus, verbindet sich die App von selbst neu, ohne dass der Stream für die Zuschauer endet.
+- Neue Option `audio`: gibt den Ton der Kamera (AAC) mit aus. Standard ist aus.
 - Jede Kamera gibt es zusätzlich in HD unter `<name>_hd`, ebenfalls nur bei Bedarf.
 - Neue Option `diagnose`: Die App fragt die Station beim Start einmal ab, was sie über Akku, Signal, Aufnahme und Fähigkeiten verrät, und schreibt es ins Log. Nur lesend, ohne die Kameras zu wecken, Kennungen und Zugangsdaten werden ausgeblendet.
 - Das Log zeigt, ob und in welchem Format eine Kamera Ton sendet.
+- ffmpeg ist nicht mehr nötig, die App wird dadurch kleiner.
 
 ## 0.2.0
 

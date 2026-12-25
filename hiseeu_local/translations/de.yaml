@@ -14,6 +14,9 @@ configuration:
   substream:
     name: SD-Stream verwenden
     description: An = kleineres Bild, schneller und sparsamer. Aus = HD.
+  audio:
+    name: Ton mitsenden
+    description: Gibt den Ton der Kamera mit aus, falls sie welchen liefert (AAC).
   max_minutes:
     name: Akku-Bremse (Minuten)
     description: So lange darf eine Kamera am Stück laufen, danach darf sie schlafen. 0 schaltet die Bremse aus.

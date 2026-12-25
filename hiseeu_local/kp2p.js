@@ -3,8 +3,8 @@
 // Zero npm dependencies (Node.js >= 18). Outputs raw Annex-B H.265/H.264 to stdout or a file.
 //
 // Based on hiseeu-c90-unchained by levvy0g (MIT, see LICENSE-kp2p). Changed for this app:
-// --prime-ms (keep the first key frame for late viewers), env.sink and env.password for in-process use,
-// env.onLogin (status queries without video), log line when a camera sends audio.
+// env.onFrame (frames with the camera's own time instead of a raw byte stream), env.password,
+// env.onLogin (status queries without video), --stall-ms, log line when a camera sends audio.
 //
 // Usage:
 //   node kp2p.js --host 192.168.1.50 --hello
@@ -1052,6 +1052,7 @@ async function startClient(opts, env = {}) {
   const outPath = String(opts.out || '-');
   const eseeid = String(opts.eseeid || process.env.C90_ESEEID || '');
   const helloOnly = Boolean(opts.hello);
+  const stallMs = Number(opts['stall-ms'] || STALL_LIMIT_MS);
   const audioOutPath = helloOnly ? '' : optPath(opts['audio-out']);
   const talkSockPath = helloOnly ? '' : optPath(opts['talk-sock']);
   const talkFrameMs = Number(opts['talk-frame-ms'] || 20);
@@ -1061,7 +1062,7 @@ async function startClient(opts, env = {}) {
   const rawPass = helloOnly ? '' : (env.password !== undefined ? String(env.password) : await readPassword(opts));
   const wirePass = helloOnly ? '' : deriveWirePassword(rawPass, eseeid);
 
-  const sink = helloOnly ? null : (env.sink || (outPath === '-' ? process.stdout : fs.createWriteStream(outPath)));
+  const sink = helloOnly || env.onFrame ? null : (outPath === '-' ? process.stdout : fs.createWriteStream(outPath));
   if (sink) {
     sink.on('error', (err) => {
       if (err && err.code === 'EPIPE') exitFn(0);
@@ -1200,18 +1201,7 @@ async function startClient(opts, env = {}) {
     }
   }
 
-  // Priming (--prime-ms): battery cameras take seconds to wake, so the first key frame must not get lost.
-  // Send it right away so ffmpeg can open the RTSP path, then replay the GOP once the viewers are attached.
-  const primeMs = Math.max(0, Number(opts['prime-ms'] || 0));
-  let primeBuf = null;
-  const finishPriming = () => {
-    if (!primeBuf || exiting) return;
-    const frames = primeBuf;
-    primeBuf = null;
-    for (const f of frames) sink.write(f);
-  };
-
-  const writeVideoFrame = (nalData, frameType) => {
+  const writeVideoFrame = (nalData, frameType, codec, ptsMs) => {
     if (streamRejected) return;
     if (frameType !== 1 && frameType !== 2) return; // skip audio (0) and OOB
     lastFrameAt = Date.now();
@@ -1225,20 +1215,8 @@ async function startClient(opts, env = {}) {
     }
     frameCount += 1;
     byteCount += nalData.length;
-    if (primeMs > 0 && frameCount === 1) {
-      // Twice: the raw HEVC parser only releases a frame once the next one starts.
-      sink.write(nalData);
-      sink.write(nalData);
-      primeBuf = [nalData];
-      timers.add(setTimeout(finishPriming, primeMs));
-      return;
-    }
-    if (primeBuf) {
-      if (frameType === 1) primeBuf = [];
-      primeBuf.push(nalData);
-      return;
-    }
-    sink.write(nalData);
+    if (env.onFrame) env.onFrame({ type: 'video', key: frameType === 1, codec, ptsMs, data: nalData });
+    else sink.write(nalData);
   };
 
   const writeAudioFrame = (data, codec) => {
@@ -1264,13 +1242,14 @@ async function startClient(opts, env = {}) {
   };
 
   let audioSeen = false;
-  const deliverFrame = (data, frameType, codec) => {
+  const deliverFrame = (data, frameType, codec, ptsMs) => {
     if (frameType === 0 && !audioSeen) {
       audioSeen = true;
       logFn(`camera sends audio: codec=${codec}${isAdtsFrame(data) ? ' (ADTS)' : ''}, ${data.length} bytes per frame`);
     }
-    if (frameType === 0) writeAudioFrame(data, codec);
-    else writeVideoFrame(data, frameType);
+    if (frameType === 0 && env.onFrame) env.onFrame({ type: 'audio', codec, ptsMs, data });
+    else if (frameType === 0) writeAudioFrame(data, codec);
+    else writeVideoFrame(data, frameType, codec, ptsMs);
   };
 
   const handleIotPayload = (pkt) => {
@@ -1281,9 +1260,9 @@ async function startClient(opts, env = {}) {
         pendingFrame.received += pkt.length;
         if (pendingFrame.received >= pendingFrame.total) {
           const full = Buffer.concat(pendingFrame.parts, pendingFrame.received).subarray(0, pendingFrame.total);
-          const { frameType: ftype, codec: fcodec } = pendingFrame;
+          const { frameType: ftype, codec: fcodec, ptsMs: fpts } = pendingFrame;
           pendingFrame = null;
-          deliverFrame(full, ftype, fcodec);
+          deliverFrame(full, ftype, fcodec, fpts);
         }
         return;
       }
@@ -1378,6 +1357,7 @@ async function startClient(opts, env = {}) {
       const h = parseMediaHeader(view);
       if (!h || h.headType !== FRAME_HEAD_TYPE_MEDIA) return;
       const { frameSize, frameType, channel: chan, codec } = h;
+      const ptsMs = Number(h.timestamp);
 
       if (frameCount === 0 && !pendingFrame && frameType !== 0 && !streamRejected) {
         logFn(`stream: codec=${codec} ${h.f44}x${h.f48} ${h.f40} fps, ch=${chan}`);
@@ -1400,17 +1380,17 @@ async function startClient(opts, env = {}) {
 
       const raw = view.subarray(64);
       if (raw.length < frameSize) {
-        pendingFrame = { total: frameSize, received: raw.length, parts: [raw], frameType, codec };
+        pendingFrame = { total: frameSize, received: raw.length, parts: [raw], frameType, codec, ptsMs };
         return;
       }
-      deliverFrame(raw.subarray(0, frameSize), frameType, codec);
+      deliverFrame(raw.subarray(0, frameSize), frameType, codec, ptsMs);
     }
     return undefined;
   };
 
   const stallTimer = setInterval(() => {
-    if (frameCount > 0 && Date.now() - lastFrameAt > STALL_LIMIT_MS) {
-      shutdown(6, `no frames for ${STALL_LIMIT_MS / 1000}s, disconnecting`);
+    if (frameCount > 0 && Date.now() - lastFrameAt > stallMs) {
+      shutdown(6, `no frames for ${stallMs / 1000}s, disconnecting`);
     }
   }, 1000);
   stallTimer.unref();

@@ -9,6 +9,7 @@ Die Streams werden nur bei Bedarf gestartet (akkuschonend).
 - `login_hash`: 32-stelliger Login-Hash der Station (siehe README, Schritt 1).
 - `rtsp_port`: RTSP-Port der App. Standard `8556` (nicht `8554`, das belegt HAs eingebautes go2rtc).
 - `substream`: `true` = SD-Stream (leicht), `false` = HD.
+- `audio`: `true` = Ton mitsenden, falls die Kamera welchen liefert (AAC). Standard `false`.
 - `max_minutes`: Akku-Bremse. So viele Minuten darf eine Kamera am Stück laufen (Standard `5`, `0` = aus).
 - `lan_access`: `false` = nur Home Assistant erreicht die Streams, `true` = das ganze Heimnetz, ohne Passwort.
 - `diagnose`: `true` = beim Start einmal abfragen, was die Station über Akku, Signal und Fähigkeiten verrät (Ergebnis im Log, nur lesend).

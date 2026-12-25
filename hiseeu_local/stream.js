@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 // Wird von mediamtx gestartet, sobald jemand eine Kamera ansieht: holt den Stream von der
-// Basisstation, reicht ihn unveraendert an ffmpeg (RTSP) weiter und achtet auf die Akku-Bremse.
+// Basisstation, reicht ihn unveraendert per RTSP weiter und achtet auf die Akku-Bremse.
 const fs = require('fs');
-const { spawn } = require('child_process');
 const { startClient } = require('./kp2p.js');
+const { RtspPublisher, splitNals, splitAdts, nalType } = require('./rtsp.js');
+const { Clock } = require('./clock.js');
 const brake = require('./brake.js');
 const { load, DATA_DIR } = require('./settings.js');
 
-const PRIME_MS = 600; // so lange haben die Zuschauer Zeit, sich zu verbinden, bevor es live weitergeht
+const PRIME_MS = 500; // so lange haben die Zuschauer Zeit, sich zu verbinden, bevor es live weitergeht
+const AUDIO_WAIT_MS = 250; // so lange auf den ersten Ton warten, bevor ohne Tonspur gestartet wird
+const STALL_MS = 5000; // kommt so lange kein Bild, wird die Verbindung zur Station neu aufgebaut
+const MAX_RETRIES = 5;
 
 const camName = process.argv[2];
 const hd = process.argv[3] === 'hd';
@@ -22,6 +26,7 @@ if (!cam) {
   process.exit(1);
 }
 
+// --- Akku-Bremse -----------------------------------------------------------
 const stateFile = `${DATA_DIR}/bremse_${name}.json`;
 const readState = () => {
   try { return { ...brake.empty(), ...JSON.parse(fs.readFileSync(stateFile, 'utf8')) }; } catch { return brake.empty(); }
@@ -30,69 +35,106 @@ const writeState = (state) => {
   try { fs.writeFileSync(stateFile, JSON.stringify(state)); } catch (err) { log(`Zustand nicht gespeichert: ${err.message}`); }
 };
 
-const before = readState();
-const check = s.maxMinutes > 0 ? brake.request(before, Date.now()) : { allow: true, state: before };
-if (check.state !== before) writeState(check.state);
-if (!check.allow) {
-  log(`Akku-Bremse aktiv: erst nach ${check.quietMinutes} min ohne Abruf wieder frei`);
-  process.exit(0);
-}
-
-const url = `rtsp://127.0.0.1:${s.rtspPort}/${name}`;
-const ffmpeg = spawn('ffmpeg', [
-  '-hide_banner', '-loglevel', 'error',
-  '-use_wallclock_as_timestamps', '1',
-  '-analyzeduration', '1000', '-fpsprobesize', '0',
-  '-f', 'hevc', '-i', 'pipe:0',
-  '-c:v', 'copy', '-pkt_size', '1300',
-  '-rtsp_transport', 'tcp', '-f', 'rtsp', url,
-], { stdio: ['pipe', 'ignore', 'inherit'] });
-
-let client = null;
-let ending = false;
-let exitCode = 0;
-
-const finish = (code, reason) => {
-  if (ending) return;
-  ending = true;
-  exitCode = code;
-  if (client) client.shutdown(code, reason);
-  else if (reason) log(reason);
-  setTimeout(() => ffmpeg.kill('SIGKILL'), 2000).unref();
-  setTimeout(() => process.exit(exitCode), 2500).unref();
-  if (!client) ffmpeg.stdin.end();
-};
-
-ffmpeg.on('error', (err) => finish(1, `ffmpeg startet nicht: ${err.message}`));
-ffmpeg.on('exit', () => {
-  if (ending) process.exit(exitCode);
-  finish(1, 'ffmpeg wurde beendet');
-});
-process.on('SIGINT', () => finish(0));
-process.on('SIGTERM', () => finish(0));
-
-startClient({
-  host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: hd ? 0 : s.stream, 'prime-ms': PRIME_MS,
-}, {
-  log,
-  password: s.loginHash,
-  sink: ffmpeg.stdin,
-  exit: (code) => {
-    // Die Station hat beendet oder wir selbst: ffmpeg hat jetzt EOF und meldet sich sauber ab.
-    ending = true;
-    exitCode = code;
-    setTimeout(() => { ffmpeg.kill('SIGKILL'); process.exit(code); }, 2000).unref();
-    if (ffmpeg.exitCode !== null) process.exit(code);
-  },
-}).then((c) => {
-  client = c;
-  if (ending) c.shutdown(exitCode);
-}).catch((err) => finish(1, `Fehler: ${err.message}`));
-
 if (s.maxMinutes > 0) {
+  const before = readState();
+  const check = brake.request(before, Date.now());
+  if (check.state !== before) writeState(check.state);
+  if (!check.allow) {
+    log(`Akku-Bremse aktiv: erst nach ${check.quietMinutes} min ohne Abruf wieder frei`);
+    process.exit(0);
+  }
   setTimeout(() => {
     const state = brake.fire(readState(), Date.now());
     writeState(state);
     finish(0, `Akku-Bremse: ${s.maxMinutes} min am Stück, Kamera darf schlafen (frei nach ${brake.quietMs(state) / 60000} min ohne Abruf)`);
   }, s.maxMinutes * 60000).unref();
 }
+
+// --- Ausgabe ---------------------------------------------------------------
+const clock = new Clock();
+let publisher = null;
+let live = false; // ab hier geht jedes Bild direkt durch
+let waiting = []; // Bilder seit dem ersten Schluesselbild, bis die Zuschauer da sind
+let audioFormat = null;
+let ending = false;
+
+async function open(first) {
+  const find = (type) => first.nals.find((n) => nalType(n) === type);
+  const params = { vps: find(32), sps: find(33), pps: find(34) };
+  if (!params.vps || !params.sps || !params.pps) throw new Error('Schluesselbild ohne Parametersaetze');
+  if (s.audio && !audioFormat) await new Promise((r) => setTimeout(r, AUDIO_WAIT_MS));
+  publisher = new RtspPublisher({ port: s.rtspPort, path: name, onClose: () => finish(1, 'mediamtx hat die Verbindung beendet') });
+  await publisher.start(params, s.audio ? audioFormat : null, clock.start);
+  publisher.video(first.nals, first.t);
+  await new Promise((r) => setTimeout(r, PRIME_MS));
+  // Das Schluesselbild ging evtl. raus, bevor der erste Zuschauer verbunden war: noch einmal, dann alles seither
+  if (waiting[0] === first) waiting[0] = { ...first, t: first.t + 0.5 };
+  for (const f of waiting) publisher.video(f.nals, f.t);
+  waiting = [];
+  live = true;
+}
+
+let opening = false;
+function onFrame(f) {
+  if (ending) return;
+  if (f.type === 'audio') {
+    if (!s.audio) return;
+    const frames = splitAdts(f.data);
+    if (!frames.length) return;
+    if (!audioFormat) audioFormat = frames[0];
+    if (!live) return;
+    frames.forEach((a) => publisher.audioFrame(a.data, clock.next('audio', f.ptsMs, Date.now())));
+    return;
+  }
+  if (f.codec !== 'H265') return finish(1, `Codec ${f.codec} wird nicht unterstuetzt`);
+  const frame = { key: f.key, nals: splitNals(f.data), t: clock.next('video', f.ptsMs, Date.now()) };
+  if (live) return publisher.video(frame.nals, frame.t);
+  if (f.key) waiting = [];
+  waiting.push(frame);
+  if (!opening) {
+    opening = true;
+    open(frame).catch((err) => finish(1, `RTSP: ${err.message}`));
+  }
+}
+
+// --- Verbindung zur Station ------------------------------------------------
+let client = null;
+let retries = 0;
+let connectedAt = 0;
+
+function finish(code, reason) {
+  if (ending) return;
+  ending = true;
+  if (reason) log(reason);
+  if (publisher) publisher.close();
+  if (client) client.shutdown(code);
+  setTimeout(() => process.exit(code), client ? 1000 : 50);
+}
+
+function onEnd(code) {
+  client = null;
+  if (ending) return process.exit(process.exitCode || 0);
+  if (Date.now() - connectedAt > 20000) retries = 0;
+  retries += 1;
+  if (code === 2) return finish(1, 'Anmeldung abgelehnt, bitte den Login-Hash pruefen');
+  if (retries > MAX_RETRIES) return finish(1, 'Station liefert kein Bild, gebe auf');
+  log(`Verbindung zur Station wird neu aufgebaut (Versuch ${retries})`);
+  setTimeout(connect, retries === 1 ? 200 : 2000);
+}
+
+function connect() {
+  if (ending) return;
+  connectedAt = Date.now();
+  startClient({
+    host: s.host, port: s.nvrPort, user: s.user, ch: cam.channel, stream: hd ? 0 : s.stream, 'stall-ms': STALL_MS,
+  }, {
+    log, password: s.loginHash, onFrame, exit: onEnd,
+  }).then((c) => {
+    client = c;
+    if (ending) c.shutdown(0);
+  }).catch((err) => finish(1, `Fehler: ${err.message}`));
+}
+
+process.on('SIGINT', () => finish(0));
+process.on('SIGTERM', () => finish(0));
+connect();

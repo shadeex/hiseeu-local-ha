@@ -13,11 +13,11 @@ Tested with an ARCCTV/EseeCloud base station (`AR-D6024`, a `monopoly` device) a
 ## How it works
 
 ```
-Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► ffmpeg ► mediamtx)  ──RTSP:8556──►  Home Assistant
+Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► rtsp.js ► mediamtx)  ──RTSP:8556──►  Home Assistant
 ```
 
 - `kp2p.js` logs in to the station with the `login_hash` and delivers the raw H.265 stream.
-- `ffmpeg` repackages it without re-encoding (`-c:v copy`) into RTSP.
+- `rtsp.js` repackages it without re-encoding into RTSP and keeps the camera's own timestamps.
 - `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 25 s after the last viewer leaves.
 - A **battery guard** ends streams that run for too long in one go (default: 5 minutes).
 
@@ -72,6 +72,7 @@ user: "admin"
 login_hash: "0123...cdef"    # the 32-char hash from step 1
 rtsp_port: 8556              # default; 8554 is taken by HA's built-in go2rtc
 substream: true              # true = SD (light), false = HD
+audio: false                 # true = include sound if the camera provides any
 max_minutes: 5               # battery guard: max. minutes in one go, 0 = off
 lan_access: false            # true = streams open to the whole home network, no password
 diagnose: false              # true = query the station once at start, result in the log
