@@ -6,7 +6,7 @@ Die Streams werden nur bei Bedarf gestartet (akkuschonend).
 ## Optionen
 - `nvr_host`: IP der Basisstation (NVR) im Heimnetz.
 - `user`: NVR-Benutzer, meist `admin`.
-- `login_hash`: 32-stelliger Login-Hash der Station (siehe README, Schritt 1).
+- `login_hash`: 32-stelliger Login-Hash der Station (siehe [Anleitung](https://github.com/shadeex/hiseeu-local-ha/blob/main/README.de.md), Schritt 1).
 - `rtsp_port`: RTSP-Port der App. Standard `8556` (nicht `8554`, das belegt HAs eingebautes go2rtc).
 - `substream`: `true` = SD-Stream (leicht), `false` = HD.
 - `audio`: `true` = Ton mitsenden, falls die Kamera welchen liefert (AAC). Standard `false`.

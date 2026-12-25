@@ -1,215 +1,234 @@
-# Hiseeu Local HA
+# Hiseeu / EseeCloud battery cameras in Home Assistant (local, no cloud)
 
-🇬🇧 **English:** [README.en.md](README.en.md)
+🇩🇪 **Deutsche Anleitung:** [README.de.md](README.de.md)
 
-Akku-WLAN-Kameras hinter einer **Hiseeu / EseeCloud-Basisstation (NVR)** lokal in Home Assistant einbinden — **ohne Cloud**, ohne ONVIF, ohne dass die Kameras ins Internet funken müssen. Das Add-on spricht das native `kp2p`-Protokoll der Station (TCP-Port 10000), holt den H.265-Stream und stellt ihn als lokales RTSP bereit. Die Streams starten **nur bei Bedarf** (on-demand), damit die Akkus geschont werden.
+Bring battery Wi-Fi cameras behind a **Hiseeu / EseeCloud base station (NVR)** into Home Assistant **locally — no cloud**, no ONVIF, no need for the cameras to reach the internet. This add-on speaks the camera system's native `kp2p` protocol (TCP port 10000), pulls the H.265 stream, and republishes it as local RTSP. Streams start **on demand only**, so the batteries are spared.
 
-**Das kann es**
+**What it does**
 
-- Live-Bild in SD und HD, das erste Bild kommt nach etwa 4 Sekunden, auch wenn die Kamera schläft
-- Akku, Signal, Ladekabel, Verbindung und Bewegungsmelder als Sensoren (über MQTT)
-- Akku-Bremse gegen vergessene Live-Bilder
-- Ton auf Wunsch (`audio`, ab Werk aus)
-- Streams nur für Home Assistant erreichbar, das Heimnetz lässt sich freischalten
+- Live view in SD and HD, first picture after about 4 seconds even if the camera is asleep
+- Battery, signal, charging cable, connection and motion as sensors (through MQTT)
+- Battery guard against forgotten live views
+- Sound if you want it (`audio`, off by default)
+- Streams reachable by Home Assistant only, LAN access can be enabled
 
-Getestet mit einer ARCCTV/EseeCloud-Basisstation (`AR-D6024`, `monopoly`-Gerät) und 4 Akkukameras auf HAOS (x86-64). Andere EseeCloud/Hiseeu/Juan-Stationen nutzen dasselbe Protokoll und sollten funktionieren.
+Tested with an ARCCTV/EseeCloud base station (`AR-D6024`, reports itself as `G4S-W6P`, a `monopoly` device) and 4 battery cameras on HAOS (x86-64). Other EseeCloud/Hiseeu/Juan stations use the same protocol and should work.
 
-> ⚠️ **Wichtig:** Der `login_hash` ist das Zugangsgeheimnis deiner Station. Trag ihn nur in die Add-on-Optionen ein, teile ihn nicht öffentlich, und committe ihn nicht in ein Repo.
+> ⚠️ **Important:** The `login_hash` is your station's access secret. Only put it into the add-on options, never share it publicly, and never commit it to a repo.
 
 ---
 
-## Wie es funktioniert
+## How it works
 
 ```
-Kamera (Akku, H.265)  ──►  Basisstation/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► rtsp.js ► mediamtx)  ──RTSP:8556──►  Home Assistant
+Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──►  Add-on (kp2p.js ► rtsp.js ► mediamtx)  ──RTSP:8556──►  Home Assistant
 ```
 
-- `kp2p.js` meldet sich mit dem `login_hash` an der Station an und liefert den rohen H.265-Stream.
-- `rtsp.js` verpackt ihn ohne Neucodierung in RTSP und behält dabei die Zeitstempel der Kamera.
-- `mediamtx` veröffentlicht pro Kamera einen RTSP-Pfad und startet den Abruf erst, wenn jemand zuschaut (`runOnDemand`), und beendet ihn 25 s nach dem letzten Zuschauer.
-- `status.js` fragt die Station ohne Video nach Akku, Signal, Ladekabel und Bewegungsmelder und legt dafür per MQTT Sensoren in Home Assistant an.
-- Eine **Akku-Bremse** beendet Streams, die zu lange am Stück laufen (Standard: 5 Minuten).
+- `kp2p.js` logs in to the station with the `login_hash` and delivers the raw H.265 stream.
+- `rtsp.js` repackages it without re-encoding into RTSP and keeps the camera's own timestamps.
+- `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 25 s after the last viewer leaves.
+- `status.js` asks the station (no video) for battery, signal, charging cable and motion and creates the sensors in Home Assistant through MQTT.
+- A **battery guard** ends streams that run for too long in one go (default: 5 minutes).
 
 ---
 
-## Voraussetzungen
+## Requirements
 
-- Home Assistant **OS** oder **Supervised** (das Add-on braucht den Supervisor; auf HA Container läuft es nicht).
-- Architektur `amd64` oder `aarch64`.
-- Die Basisstation hängt im selben LAN wie Home Assistant, feste/bekannte IP.
-- Einmalig: ein **Windows- oder Mac-PC mit Wireshark**, um den `login_hash` auszulesen (kein Android nötig).
+- Home Assistant **OS** or **Supervised** (the add-on needs the Supervisor; it does not run on HA Container).
+- Architecture `amd64` or `aarch64`.
+- The base station is on the same LAN as Home Assistant, with a fixed/known IP.
+- One-time: a **Windows or Mac PC with Wireshark** to read out the `login_hash` (no Android needed).
 
 ---
 
-## Schritt 1 — `login_hash` der Station ermitteln (einmalig)
+## Step 1 — Find your station's `login_hash` (one-time)
 
-Die Station akzeptiert kein einfaches Klartext-Passwort, sondern einen 32-stelligen Hash, den die offizielle App/CMS beim Login schickt. Diesen Hash liest du einmalig aus dem Netzwerkverkehr der offiziellen Desktop-Software mit.
+The station does not accept a plain-text password; it expects a 32-character hash that the official app/CMS sends on login. You read this hash once from the network traffic of the official desktop software.
 
-1. Installiere die offizielle **EseeCloud / IMOU-Lite / „CMS"**-Desktop-App (die, mit der du die Kameras am PC ansiehst) und **Wireshark**.
-2. Starte in Wireshark eine Aufzeichnung auf deiner **LAN-Schnittstelle** (die mit deiner `192.168.x.x`-Adresse).
-3. Setze den Anzeigefilter:
+1. Install the official **EseeCloud / IMOU-Lite / "CMS"** desktop app (the one you use to view the cameras on the PC) and **Wireshark**.
+2. In Wireshark, start a capture on your **LAN interface** (the one with your `192.168.x.x` address).
+3. Set the display filter:
    ```
-   tcp.port == 10000 && ip.addr == <IP-DEINER-STATION>
+   tcp.port == 10000 && ip.addr == <YOUR-STATION-IP>
    ```
-4. **Melde dich jetzt in der Desktop-App an bzw. öffne eine Kamera-Live-Ansicht.** In Wireshark erscheinen Pakete zur Station.
-5. Suche das Login-Paket: Rechtsklick auf ein Paket an Port 10000 → *Follow → TCP Stream*. Im Datenstrom taucht ein Block mit der Kennung **`P2PK`** auf; das Login verwendet Befehl **`140` (AUTH3)** mit einem großen Payload. Darin stehen dein Benutzername (`admin`) und direkt dahinter ein **32 Zeichen langer Hex-String** — das ist der `login_hash`.
-   - Der Hash sieht aus wie `0123456789abcdef0123456789abcdef` (Beispiel, nicht deiner).
-6. Notiere dir diesen 32-Zeichen-Hash. Fertig — Wireshark wird nicht mehr gebraucht.
+4. **Now log in to the desktop app or open a camera live view.** Packets to the station appear in Wireshark.
+5. Find the login packet: right-click a packet on port 10000 → *Follow → TCP Stream*. In the stream you'll see a block marked **`P2PK`**; the login uses command **`140` (AUTH3)** with a large payload. Inside it are your username (`admin`) and, right after it, a **32-character hex string** — that is the `login_hash`.
+   - The hash looks like `0123456789abcdef0123456789abcdef` (example, not yours).
+6. Write down that 32-character hash. Done — Wireshark is no longer needed.
 
-> Hintergrund: Bei `monopoly`-Geräten ist der Hash `md5(eseeid + Geräte-Passwort + "JAE&.^F12")`. Du musst ihn aber nicht selbst berechnen — der mitgeschnittene Wert ist genau das, was die Station akzeptiert.
+> Background: on `monopoly` devices the hash is `md5(eseeid + device_password + "JAE&.^F12")`. You don't have to compute it yourself — the captured value is exactly what the station accepts.
 
 ---
 
-## Schritt 2 — Add-on-Repository hinzufügen und installieren
+## Step 2 — Add the add-on repository and install
 
-1. In Home Assistant: **Einstellungen → Add-ons → Add-on-Store**.
-2. Oben rechts **⋮ → Repositories**, URL dieses Repos eintragen:
+1. In Home Assistant: **Settings → Add-ons → Add-on Store**.
+2. Top right **⋮ → Repositories**, add this repo's URL:
    ```
    https://github.com/shadeex/hiseeu-local-ha
    ```
-3. Store neu laden, **„Hiseeu Local Cameras"** öffnen und **Installieren** (der erste Build dauert ein paar Minuten, es wird mediamtx geladen und das Node-Image gebaut).
+3. Reload the store, open **"Hiseeu Local Cameras"** and **Install** (the first build takes a few minutes — it downloads mediamtx and builds the Node image).
 
 ---
 
-## Schritt 3 — Add-on konfigurieren
+## Step 3 — Configure the add-on
 
-Im Reiter **Konfiguration** des Add-ons:
+In the add-on's **Configuration** tab:
 
 ```yaml
-nvr_host: "192.168.1.50"     # IP deiner Basisstation
+nvr_host: "192.168.1.50"     # your base station's IP
 user: "admin"
-login_hash: "0123...cdef"    # der 32-Zeichen-Hash aus Schritt 1
-rtsp_port: 8556              # Standard; 8554 ist von HAs go2rtc belegt
-substream: true              # true = SD (leicht), false = HD
-audio: false                 # true = Ton mitsenden, falls die Kamera welchen liefert
-max_minutes: 5               # Akku-Bremse: max. Minuten am Stück, 0 = aus
-lan_access: false            # true = Streams im ganzen Heimnetz, ohne Passwort
-status_interval: 5           # Akku, Signal, Bewegung alle 5 s abfragen (braucht MQTT), 0 = aus
-diagnose: false              # true = Station beim Start einmal abfragen, Ergebnis im Log
+login_hash: "0123...cdef"    # the 32-char hash from step 1
+rtsp_port: 8556              # default; 8554 is taken by HA's built-in go2rtc
+substream: true              # true = SD (light), false = HD
+audio: false                 # true = include sound if the camera provides any
+max_minutes: 5               # battery guard: max. minutes in one go, 0 = off
+lan_access: false            # true = streams open to the whole home network, no password
+status_interval: 5           # read battery, signal, motion every 5 s (needs MQTT), 0 = off
+diagnose: false              # true = query the station once at start, result in the log
 cameras:
-  - name: haustuer           # frei wählbar, wird Teil der RTSP-URL
-    channel: 0               # 0 = Kamera 1, 1 = Kamera 2 ...
-    label: Haustür           # optional, Anzeigename der Sensoren
-  - name: terrasse
+  - name: frontdoor          # free to choose, becomes part of the RTSP URL
+    channel: 0               # 0 = camera 1, 1 = camera 2 ...
+    label: Front door        # optional, display name of the sensors
+  - name: patio
     channel: 1
 ```
 
-Speichern und das Add-on **starten**. Im **Log** sollte stehen: `Starte mediamtx auf Port 8556 ...`. Setze unter **Info** den **Start beim Booten** auf *an*.
+Save and **start** the add-on. The **Log** should say: `Starte mediamtx auf Port 8556 ...`. Under **Info**, turn **Start on boot** on.
 
-Schneller Test (optional) von einem Rechner im LAN, dafür vorher `lan_access: true` setzen:
+Quick test (optional) from a machine on the LAN, set `lan_access: true` first:
 ```
-ffprobe rtsp://<HA-IP>:8556/haustuer
+ffprobe rtsp://<HA-IP>:8556/frontdoor
 ```
-→ sollte `codec: hevc` und eine Auflösung zeigen. (VLC spielt die reinen H.265-Streams oft nicht ab — das ist kein Fehler, Home Assistant kommt damit klar.)
+→ should show `codec: hevc` and a resolution. (VLC often won't play the raw H.265 streams — that's not an error, Home Assistant handles them fine.)
 
 ---
 
-## Schritt 4 — Kameras in Home Assistant einbinden
+## Step 4 — Add the cameras to Home Assistant
 
-Die SD-Bilder werden als `ffmpeg`-Kameras über `configuration.yaml` eingebunden. HA erreicht das Add-on intern über `127.0.0.1` (gemeinsames Host-Netzwerk).
+The SD pictures are added as `ffmpeg` cameras via `configuration.yaml`. HA reaches the add-on internally over `127.0.0.1` (shared host network).
 
 ```yaml
 # configuration.yaml
 camera:
   - platform: ffmpeg
-    name: Haustür
-    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/haustuer
+    name: Front Door
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/frontdoor
   - platform: ffmpeg
-    name: Terrasse
-    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/terrasse
+    name: Patio
+    input: -rtsp_transport tcp -i rtsp://127.0.0.1:8556/patio
 ```
 
-Danach **Entwicklerwerkzeuge → YAML → Konfiguration prüfen**, dann **Core neu starten**. Du hast nun `camera.haustur`, `camera.terrasse` usw.
+Then **Developer Tools → YAML → Check configuration**, then **Restart Core**. You now have `camera.front_door`, `camera.patio`, etc.
 
-### HD dazu (optional)
+### Adding HD (optional)
 
-Jede Kamera gibt es zusätzlich in HD unter `<name>_hd`, dafür ist kein Neustart nötig:
+Every camera is also available in HD as `<name>_hd`, no restart needed:
 
-1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Generische Kamera**
-2. **Stream-Quell-URL:** `rtsp://127.0.0.1:8556/haustuer_hd`, unter *Weitere Optionen* **TCP** als RTSP-Transport
-3. **Standbild-URL:** ein Platzhalterbild, damit Vorschaubilder die Kamera nicht wecken. Lege dafür [`extras/kamera_schlaeft.svg`](extras/kamera_schlaeft.svg) nach `/config/www/` und trage `http://127.0.0.1:8123/local/kamera_schlaeft.svg` ein. Läuft dein Home Assistant mit HTTPS, nimm `https://` und schalte *SSL-Zertifikat überprüfen* aus. Gab es den Ordner `www` vorher nicht, einmal neu starten.
+1. **Settings → Devices & services → Add integration → Generic Camera**
+2. **Stream source URL:** `rtsp://127.0.0.1:8556/frontdoor_hd`, with **TCP** as the RTSP transport in the advanced options
+3. **Still image URL:** a placeholder picture, so that thumbnails do not wake the camera. Put [`extras/kamera_schlaeft.svg`](extras/kamera_schlaeft.svg) into `/config/www/` and enter `http://127.0.0.1:8123/local/kamera_schlaeft.svg`. If your Home Assistant uses HTTPS, take `https://` and turn off SSL certificate verification. If the `www` folder did not exist before, restart once.
 
-Die Station gibt nur wenige HD-Bilder gleichzeitig ab (getestet: zwei). Ab dem nächsten liefert der HD-Pfad automatisch das SD-Bild. Für Klingelfotos reicht SD.
+The station only serves a few HD pictures at a time (tested: two). Beyond that the HD path delivers the SD picture automatically. SD is enough for doorbell photos.
 
-### Sensoren
+### Sensors
 
-Läuft ein MQTT-Broker (z. B. die App **Mosquitto**) samt MQTT-Integration, erscheint pro Kamera von selbst ein Gerät mit Akku, Signal, Ladekabel, Verbindung und Bewegung. Die Werte kommen von der Station, ein Kamerabild wird dafür nicht angefordert.
+With an MQTT broker (e.g. the **Mosquitto** app) and the MQTT integration running, one device per camera appears by itself with battery, signal, charging cable, connection and motion. The values come from the station, no camera picture is requested for them.
 
-> Der Bewegungssensor ist noch nicht im Alltag bestätigt: Die Station liefert den Wert, aber ob er bei jeder Bewegung zuverlässig umspringt, ist offen. Verlass dich noch nicht darauf.
+> The motion sensor is not confirmed in daily use yet: the station provides the value, but whether it switches reliably on every movement is still open. Do not rely on it yet.
 
 ---
 
-## Schritt 5 — Kacheln ins Dashboard
+## Step 5 — Dashboard tiles
 
-Pro Kamera eine `tile`-Karte. Antippen öffnet die Live-Ansicht; die Kachel selbst holt kein Dauer-Standbild, das schont den Akku. Die Übersicht unter **Medien → Kamera** lädt dagegen von jeder Kamera ein Vorschaubild und weckt sie damit alle.
+One `tile` card per camera. Tapping opens the live view; the tile itself does not fetch a constant still image, which spares the battery. The overview under **Media → Camera**, however, loads a thumbnail of every camera and wakes them all.
 
 ```yaml
 type: tile
-entity: camera.haustur
-name: Haustür
+entity: camera.front_door
+name: Front Door
 icon: mdi:doorbell-video
 ```
 
 ---
 
-## Schritt 6 — Klingel-Push mit Standbild (optional, iOS)
+## Step 6 — Doorbell push with a still image (optional, iOS)
 
-Bei Akkukameras schläft die Kamera und braucht nach dem Wecken ein paar Sekunden bis zum ersten Bild. Beim echten Klingeln ist sie durch die Bewegungserkennung meist schon wach. Damit das Foto trotzdem immer kommt, weckt die Automation die Kamera erst und schickt das Bild kurz danach nach:
+With battery cameras the camera sleeps and needs a few seconds after waking to produce the first frame. On a real doorbell press the camera is usually already awake from motion detection. To make sure the photo still arrives, the automation wakes the camera first and sends the image right after:
 
 ```yaml
-# als zusätzlicher Zweig in deiner Klingel-Automation (iOS Companion-App)
+# as an extra branch in your doorbell automation (iOS companion app)
 sequence:
-  - action: camera.snapshot        # weckt den On-Demand-Stream
+  - action: camera.snapshot        # wakes the on-demand stream
     continue_on_error: true
     target:
-      entity_id: camera.haustur
+      entity_id: camera.front_door
     data:
-      filename: /media/klingel_haustuer.jpg
+      filename: /media/doorbell_frontdoor.jpg
   - delay: { seconds: 2 }
-  - action: notify.mobile_app_<dein_handy>
+  - action: notify.mobile_app_<your_phone>
     data:
-      title: "Es klingelt"
-      message: "Jemand steht an der Haustür."
+      title: "Doorbell"
+      message: "Someone is at the front door."
       data:
-        tag: klingel
-        image: "/api/camera_proxy/camera.haustur"
+        tag: doorbell
+        image: "/api/camera_proxy/camera.front_door"
         push:
           interruption-level: time-sensitive
 ```
 
-Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mit **demselben `tag`** direkt danach — iOS ersetzt die Meldung dann in-place, sobald das Foto da ist. So ist der Alarm sofort da und das Bild folgt.
+Tip: send the actual alert immediately (without an image) and this image message with the **same `tag`** right after — iOS then replaces the notification in place once the photo is ready. That way the alert is instant and the picture follows.
 
-> Das Bild liegt unter `/media`, nicht unter `/config/www`: Was in `www` liegt, ist ohne Anmeldung abrufbar.
-
----
-
-## Akku-Hinweise
-
-- Die Streams laufen **on-demand**: Sie starten beim Zuschauen und stoppen 25 s danach. Das Dashboard-Vorschaubild bleibt deshalb leer, bis du die Kamera antippst — normal bei Akkukameras.
-- Nach `max_minutes` am Stück greift die **Akku-Bremse**: Der Stream endet und die Kamera bleibt zu, bis 1 Minute lang niemand mehr anfragt. Bei mehreren Bremsungen hintereinander sind es 5, 15 und 60 Minuten. So hält ein vergessenes, offenes Dashboard die Kamera nicht wach.
-- Bis zum ersten Bild vergehen so viele Sekunden, wie die Kamera zum Aufwachen braucht, typisch 3–5 s.
-- SD ist deutlich kleiner als HD und braucht weniger Funk. Beim Start sind beide gleich schnell.
+> The picture is stored under `/media`, not `/config/www`: anything in `www` can be opened without logging in.
 
 ---
 
-## Fehlersuche
+## Battery notes
 
-| Symptom | Ursache / Lösung |
+- Streams run **on demand**: they start when watched and stop 25 s later. The dashboard thumbnail therefore stays blank until you tap the camera — normal for battery cameras.
+- After `max_minutes` in one go the **battery guard** kicks in: the stream ends and the camera stays closed until nobody has asked for it for 1 minute. After several stops in a row this becomes 5, 15 and 60 minutes. A forgotten open dashboard can no longer keep the camera awake.
+- The first picture takes as long as the camera needs to wake up, typically 3–5 s.
+- SD is much smaller than HD and needs less radio bandwidth. Both start equally fast.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
 |---|---|
-| Add-on-Log: `login_hash ist leer` | Hash in den Optionen eintragen (Schritt 1/3). |
-| kp2p-Login `-20` | Falscher/alter Hash. Mitschnitt aus Schritt 1 wiederholen. |
-| Kamera bleibt `unavailable` | `nvr_host` prüfen; Station im selben LAN? Port 10000 erreichbar? |
-| RTSP-Konflikt / Port belegt | `rtsp_port` ≠ 8554 lassen (HA-go2rtc belegt 8554). |
-| Standbild-Timeout | Funkverbindung zwischen Kamera und Station prüfen; ab 0.2.0 sollte das selten sein. |
-| HD-Kamera zeigt nur SD, Log: `keinen HD-Platz frei` | Es laufen schon zwei HD-Bilder. Eines schließen, etwa eine Minute warten, neu öffnen. |
-| Sensoren fehlen, Log: `Kein MQTT-Broker gefunden` | Mosquitto installieren und starten, danach diese App neu starten. |
-| Log: `Akku-Bremse aktiv` | Irgendwo ist noch ein Live-Bild offen. Schließen, kurz warten, neu öffnen. |
-| VLC im Heimnetz geht seit 0.2.0 nicht mehr | `lan_access: true` setzen und die App neu starten. |
+| Add-on log: `login_hash ist leer` | Enter the hash in the options (step 1/3). |
+| kp2p login `-20` | Wrong/stale hash. Redo the capture from step 1. |
+| Camera stays `unavailable` | Check `nvr_host`; same LAN? Port 10000 reachable? |
+| RTSP conflict / port in use | Keep `rtsp_port` ≠ 8554 (HA's go2rtc uses 8554). |
+| Still-image timeout | Check the radio link between camera and station; should be rare since 0.2.0. |
+| HD camera only shows SD, log: `keinen HD-Platz frei` | Two HD pictures are already running. Close one, wait about a minute, open it again. |
+| Sensors missing, log: `Kein MQTT-Broker gefunden` | Install and start Mosquitto, then restart this app. |
+| Log: `Akku-Bremse aktiv` | The battery guard is on because a live view is still open somewhere. Close it, wait a moment, open it again. |
+| VLC on the LAN stopped working with 0.2.0 | Set `lan_access: true` and restart the add-on. |
 
 ---
 
-## Credits & Lizenz
+## FAQ
 
-- `kp2p.js` aus [hiseeu-c90-unchained](https://github.com/levvy0g/hiseeu-c90-unchained) von **levvy0g** (MIT) — hier mitgeliefert, siehe `hiseeu_local/LICENSE-kp2p`.
-- [mediamtx](https://github.com/bluenviron/mediamtx) von **bluenviron** (MIT) — wird beim Build geladen.
-- Add-on-Wrapper + Anleitung: MIT, siehe `LICENSE`.
+**Do Hiseeu or EseeCloud battery cameras work with Home Assistant?**
+Yes, if they are connected to a base station (NVR) that speaks `kp2p` on TCP port 10000. This app logs in to the station and turns each camera into a local RTSP stream.
+
+**Do the cameras need RTSP or ONVIF?**
+No. The tested station offers neither, this app provides the RTSP stream itself.
+
+**Does it work with a single EseeCloud Wi-Fi camera without a base station?**
+Not tested. If the camera answers on TCP port 10000 it is worth a try with `channel: 0`. Please open an issue and tell me the model and the result.
+
+**Can I use the streams in Frigate, go2rtc or VLC?**
+Yes, set `lan_access: true` and use `rtsp://<HA-IP>:8556/<name>`. Recording around the clock is not a good idea with battery cameras, and the battery guard (`max_minutes`) ends long streams.
+
+**My station is a different brand. Will it work?**
+If its app is EseeCloud or a rebranded version of it, chances are good, because the protocol is the same. Only the station named above has been tested.
+
+---
+
+## Credits & license
+
+- `kp2p.js` from [hiseeu-c90-unchained](https://github.com/levvy0g/hiseeu-c90-unchained) by **levvy0g** (MIT) — bundled here, see `hiseeu_local/LICENSE-kp2p`.
+- [mediamtx](https://github.com/bluenviron/mediamtx) by **bluenviron** (MIT) — fetched at build time.
+- Add-on wrapper + guide: MIT, see `LICENSE`.
