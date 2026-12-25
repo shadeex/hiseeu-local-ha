@@ -1,0 +1,25 @@
+configuration:
+  nvr_host:
+    name: IP der Basisstation
+    description: Adresse der Station im Heimnetz, am besten in der FRITZ!Box fest vergeben.
+  user:
+    name: Benutzer
+    description: Meist admin.
+  login_hash:
+    name: Login-Hash
+    description: 32 Zeichen langes Zugangsgeheimnis der Station (siehe Anleitung, Schritt 1). Nicht weitergeben.
+  rtsp_port:
+    name: RTSP-Port
+    description: Standard 8556. Nicht 8554, den belegt Home Assistant selbst.
+  substream:
+    name: SD-Stream verwenden
+    description: An = kleineres Bild, schneller und sparsamer. Aus = HD.
+  max_minutes:
+    name: Akku-Bremse (Minuten)
+    description: So lange darf eine Kamera am Stück laufen, danach darf sie schlafen. 0 schaltet die Bremse aus.
+  lan_access:
+    name: Zugriff aus dem Heimnetz
+    description: Aus = nur Home Assistant kommt an die Streams. An = jedes Gerät im Netz kann sie ohne Passwort ansehen.
+  cameras:
+    name: Kameras
+    description: Name (Buchstaben, Ziffern, - und _) und Kanal, 0 = Kamera 1.

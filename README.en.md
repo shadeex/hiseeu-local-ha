@@ -18,7 +18,8 @@ Camera (battery, H.265)  ──►  Base station/NVR  ──kp2p/TCP 10000──
 
 - `kp2p.js` logs in to the station with the `login_hash` and delivers the raw H.265 stream.
 - `ffmpeg` repackages it without re-encoding (`-c:v copy`) into RTSP.
-- `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 10 s after the last viewer leaves.
+- `mediamtx` publishes one RTSP path per camera and only starts pulling when someone is watching (`runOnDemand`), stopping 25 s after the last viewer leaves.
+- A **battery guard** ends streams that run for too long in one go (default: 5 minutes).
 
 ---
 
@@ -71,6 +72,8 @@ user: "admin"
 login_hash: "0123...cdef"    # the 32-char hash from step 1
 rtsp_port: 8556              # default; 8554 is taken by HA's built-in go2rtc
 substream: true              # true = SD (light), false = HD
+max_minutes: 5               # battery guard: max. minutes in one go, 0 = off
+lan_access: false            # true = streams open to the whole home network, no password
 cameras:
   - name: frontdoor          # free to choose, becomes part of the RTSP URL
     channel: 0               # 0 = camera 1, 1 = camera 2 ...
@@ -80,7 +83,7 @@ cameras:
 
 Save and **start** the add-on. The **Log** should say: `Starte mediamtx auf Port 8556 ...`. Under **Info**, turn **Start on boot** on.
 
-Quick test (optional) from a machine on the LAN:
+Quick test (optional) from a machine on the LAN, set `lan_access: true` first:
 ```
 ffprobe rtsp://<HA-IP>:8556/frontdoor
 ```
@@ -132,7 +135,7 @@ sequence:
     target:
       entity_id: camera.front_door
     data:
-      filename: /config/www/doorbell_frontdoor.jpg
+      filename: /media/doorbell_frontdoor.jpg
   - delay: { seconds: 2 }
   - action: notify.mobile_app_<your_phone>
     data:
@@ -147,14 +150,15 @@ sequence:
 
 Tip: send the actual alert immediately (without an image) and this image message with the **same `tag`** right after — iOS then replaces the notification in place once the photo is ready. That way the alert is instant and the picture follows.
 
-> If `/config/www` doesn't exist yet, create it once (File editor add-on → folder `www` under `/config`). For the push image above it isn't strictly required, because the image is loaded via `camera_proxy` — the `camera.snapshot` only serves to wake the camera.
+> The picture is stored under `/media`, not `/config/www`: anything in `www` can be opened without logging in.
 
 ---
 
 ## Battery notes
 
-- Streams run **on demand**: they start when watched and stop 10 s later. The dashboard thumbnail therefore stays blank until you tap the camera — normal for battery cameras.
-- A cold-start still image can fail within HA's short 10 s window (`Timeout reading image`). Live view and the woken doorbell photo work because the camera is already awake by then.
+- Streams run **on demand**: they start when watched and stop 25 s later. The dashboard thumbnail therefore stays blank until you tap the camera — normal for battery cameras.
+- After `max_minutes` in one go the **battery guard** kicks in: the stream ends and the camera stays closed until nobody has asked for it for 1 minute. After several stops in a row this becomes 5, 15 and 60 minutes. A forgotten open dashboard can no longer keep the camera awake.
+- The first picture takes as long as the camera needs to wake up, typically 3–5 s.
 - `substream: true` (SD) starts faster and is lighter than HD.
 
 ---
@@ -167,7 +171,9 @@ Tip: send the actual alert immediately (without an image) and this image message
 | kp2p login `-20` | Wrong/stale hash. Redo the capture from step 1. |
 | Camera stays `unavailable` | Check `nvr_host`; same LAN? Port 10000 reachable? |
 | RTSP conflict / port in use | Keep `rtsp_port` ≠ 8554 (HA's go2rtc uses 8554). |
-| Still-image timeout | Battery quirk, see battery notes. Live view works. |
+| Still-image timeout | Check the radio link between camera and station; should be rare since 0.2.0. |
+| Log: `Akku-Bremse aktiv` | The battery guard is on because a live view is still open somewhere. Close it, wait a moment, open it again. |
+| VLC on the LAN stopped working with 0.2.0 | Set `lan_access: true` and restart the add-on. |
 
 ---
 

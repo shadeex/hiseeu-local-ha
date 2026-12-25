@@ -1,5 +1,5 @@
 name: Hiseeu Local Cameras
-version: "0.1.0"
+version: "0.2.0"
 slug: hiseeu_local
 description: Lokale RTSP-Streams fuer Hiseeu/EseeCloud-Kameras ueber kp2p, ohne Cloud
 url: https://github.com/shadeex/hiseeu-local-ha
@@ -7,7 +7,7 @@ arch:
   - amd64
   - aarch64
 startup: application
-boot: manual
+boot: auto
 init: false
 host_network: true
 options:
@@ -16,15 +16,19 @@ options:
   login_hash: ""
   rtsp_port: 8556
   substream: true
+  max_minutes: 5
+  lan_access: false
   cameras:
     - name: kamera1
       channel: 0
 schema:
   nvr_host: str
   user: str
-  login_hash: str
-  rtsp_port: int
+  login_hash: password
+  rtsp_port: port
   substream: bool
+  max_minutes: int(0,60)
+  lan_access: bool
   cameras:
-    - name: str
-      channel: int
+    - name: match(^[A-Za-z0-9_-]+$)
+      channel: int(0,63)

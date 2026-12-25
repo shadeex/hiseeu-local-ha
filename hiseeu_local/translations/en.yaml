@@ -1,0 +1,25 @@
+configuration:
+  nvr_host:
+    name: Base station IP
+    description: Address of the station in your home network, ideally a fixed one.
+  user:
+    name: User
+    description: Usually admin.
+  login_hash:
+    name: Login hash
+    description: The station's 32-character access secret (see the guide, step 1). Keep it private.
+  rtsp_port:
+    name: RTSP port
+    description: Default 8556. Not 8554, Home Assistant uses that itself.
+  substream:
+    name: Use SD stream
+    description: On = smaller picture, faster and lighter. Off = HD.
+  max_minutes:
+    name: Battery guard (minutes)
+    description: How long a camera may stream in one go before it is allowed to sleep. 0 turns the guard off.
+  lan_access:
+    name: Access from the home network
+    description: Off = only Home Assistant can reach the streams. On = any device in the network can watch them without a password.
+  cameras:
+    name: Cameras
+    description: Name (letters, digits, - and _) and channel, 0 = camera 1.

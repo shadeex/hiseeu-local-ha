@@ -2,6 +2,9 @@
 // Standalone local KP2P client for Hiseeu C90 cameras (TCP port 10000, zero cloud).
 // Zero npm dependencies (Node.js >= 18). Outputs raw Annex-B H.265/H.264 to stdout or a file.
 //
+// Based on hiseeu-c90-unchained by levvy0g (MIT, see LICENSE-kp2p). Changed for this app:
+// --prime-ms (keep the first key frame for late viewers), env.sink and env.password for in-process use.
+//
 // Usage:
 //   node kp2p.js --host 192.168.1.50 --hello
 //   node kp2p.js --host 192.168.1.50 --user admin --passfile ~/.config/hiseeu/kp2p.pass --eseeid <10_DIGIT_ID> --ch 0 --stream 0 --seconds 5 --out main.h265
@@ -1054,10 +1057,10 @@ async function startClient(opts, env = {}) {
   const talkMaxMs = Math.min(TALK_MAX_MS, Number(opts['talk-max-s']) > 0 ? Number(opts['talk-max-s']) * 1000 : TALK_MAX_MS);
   if (talkSockPath && talkFrameMs !== 20 && talkFrameMs !== 40) logFn('--talk-frame-ms must be 20 or 40, using 20');
 
-  const rawPass = helloOnly ? '' : await readPassword(opts);
+  const rawPass = helloOnly ? '' : (env.password !== undefined ? String(env.password) : await readPassword(opts));
   const wirePass = helloOnly ? '' : deriveWirePassword(rawPass, eseeid);
 
-  const sink = helloOnly ? null : (outPath === '-' ? process.stdout : fs.createWriteStream(outPath));
+  const sink = helloOnly ? null : (env.sink || (outPath === '-' ? process.stdout : fs.createWriteStream(outPath)));
   if (sink) {
     sink.on('error', (err) => {
       if (err && err.code === 'EPIPE') exitFn(0);
@@ -1195,6 +1198,17 @@ async function startClient(opts, env = {}) {
     }
   }
 
+  // Priming (--prime-ms): battery cameras take seconds to wake, so the first key frame must not get lost.
+  // Send it right away so ffmpeg can open the RTSP path, then replay the GOP once the viewers are attached.
+  const primeMs = Math.max(0, Number(opts['prime-ms'] || 0));
+  let primeBuf = null;
+  const finishPriming = () => {
+    if (!primeBuf || exiting) return;
+    const frames = primeBuf;
+    primeBuf = null;
+    for (const f of frames) sink.write(f);
+  };
+
   const writeVideoFrame = (nalData, frameType) => {
     if (streamRejected) return;
     if (frameType !== 1 && frameType !== 2) return; // skip audio (0) and OOB
@@ -1209,6 +1223,19 @@ async function startClient(opts, env = {}) {
     }
     frameCount += 1;
     byteCount += nalData.length;
+    if (primeMs > 0 && frameCount === 1) {
+      // Twice: the raw HEVC parser only releases a frame once the next one starts.
+      sink.write(nalData);
+      sink.write(nalData);
+      primeBuf = [nalData];
+      timers.add(setTimeout(finishPriming, primeMs));
+      return;
+    }
+    if (primeBuf) {
+      if (frameType === 1) primeBuf = [];
+      primeBuf.push(nalData);
+      return;
+    }
     sink.write(nalData);
   };
 

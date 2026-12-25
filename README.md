@@ -18,7 +18,8 @@ Kamera (Akku, H.265)  ──►  Basisstation/NVR  ──kp2p/TCP 10000──►
 
 - `kp2p.js` meldet sich mit dem `login_hash` an der Station an und liefert den rohen H.265-Stream.
 - `ffmpeg` verpackt ihn ohne Neucodierung (`-c:v copy`) in RTSP.
-- `mediamtx` veröffentlicht pro Kamera einen RTSP-Pfad und startet den Abruf erst, wenn jemand zuschaut (`runOnDemand`), und beendet ihn 10 s nach dem letzten Zuschauer.
+- `mediamtx` veröffentlicht pro Kamera einen RTSP-Pfad und startet den Abruf erst, wenn jemand zuschaut (`runOnDemand`), und beendet ihn 25 s nach dem letzten Zuschauer.
+- Eine **Akku-Bremse** beendet Streams, die zu lange am Stück laufen (Standard: 5 Minuten).
 
 ---
 
@@ -71,6 +72,8 @@ user: "admin"
 login_hash: "0123...cdef"    # der 32-Zeichen-Hash aus Schritt 1
 rtsp_port: 8556              # Standard; 8554 ist von HAs go2rtc belegt
 substream: true              # true = SD (leicht), false = HD
+max_minutes: 5               # Akku-Bremse: max. Minuten am Stück, 0 = aus
+lan_access: false            # true = Streams im ganzen Heimnetz, ohne Passwort
 cameras:
   - name: haustuer           # frei wählbar, wird Teil der RTSP-URL
     channel: 0               # 0 = Kamera 1, 1 = Kamera 2 ...
@@ -80,7 +83,7 @@ cameras:
 
 Speichern und das Add-on **starten**. Im **Log** sollte stehen: `Starte mediamtx auf Port 8556 ...`. Setze unter **Info** den **Start beim Booten** auf *an*.
 
-Schneller Test (optional) von einem Rechner im LAN:
+Schneller Test (optional) von einem Rechner im LAN, dafür vorher `lan_access: true` setzen:
 ```
 ffprobe rtsp://<HA-IP>:8556/haustuer
 ```
@@ -132,7 +135,7 @@ sequence:
     target:
       entity_id: camera.haustur
     data:
-      filename: /config/www/klingel_haustuer.jpg
+      filename: /media/klingel_haustuer.jpg
   - delay: { seconds: 2 }
   - action: notify.mobile_app_<dein_handy>
     data:
@@ -147,14 +150,15 @@ sequence:
 
 Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mit **demselben `tag`** direkt danach — iOS ersetzt die Meldung dann in-place, sobald das Foto da ist. So ist der Alarm sofort da und das Bild folgt.
 
-> Falls der Ordner `/config/www` noch nicht existiert, einmal anlegen (Datei-Editor-Add-on → Ordner `www` unter `/config`). Für das Push-Bild oben ist er nicht zwingend nötig, weil es über `camera_proxy` geladen wird — der `camera.snapshot` dient nur zum Wecken.
+> Das Bild liegt unter `/media`, nicht unter `/config/www`: Was in `www` liegt, ist ohne Anmeldung abrufbar.
 
 ---
 
 ## Akku-Hinweise
 
-- Die Streams laufen **on-demand**: Sie starten beim Zuschauen und stoppen 10 s danach. Das Dashboard-Vorschaubild bleibt deshalb leer, bis du die Kamera antippst — normal bei Akkukameras.
-- Ein Standbild aus dem kalten Zustand kann in HAs kurzem 10-s-Zeitfenster scheitern (`Timeout reading image`). Live-Ansicht und das geweckte Klingelbild funktionieren, weil die Kamera dann schon wach ist.
+- Die Streams laufen **on-demand**: Sie starten beim Zuschauen und stoppen 25 s danach. Das Dashboard-Vorschaubild bleibt deshalb leer, bis du die Kamera antippst — normal bei Akkukameras.
+- Nach `max_minutes` am Stück greift die **Akku-Bremse**: Der Stream endet und die Kamera bleibt zu, bis 1 Minute lang niemand mehr anfragt. Bei mehreren Bremsungen hintereinander sind es 5, 15 und 60 Minuten. So hält ein vergessenes, offenes Dashboard die Kamera nicht wach.
+- Bis zum ersten Bild vergehen so viele Sekunden, wie die Kamera zum Aufwachen braucht, typisch 3–5 s.
 - `substream: true` (SD) startet schneller und ist leichter als HD.
 
 ---
@@ -167,7 +171,9 @@ Tipp: Den eigentlichen Alarm sofort (ohne Bild) senden und diese Bild-Meldung mi
 | kp2p-Login `-20` | Falscher/alter Hash. Mitschnitt aus Schritt 1 wiederholen. |
 | Kamera bleibt `unavailable` | `nvr_host` prüfen; Station im selben LAN? Port 10000 erreichbar? |
 | RTSP-Konflikt / Port belegt | `rtsp_port` ≠ 8554 lassen (HA-go2rtc belegt 8554). |
-| Standbild-Timeout | Akku-Eigenheit, siehe Akku-Hinweise. Live-Ansicht klappt. |
+| Standbild-Timeout | Funkverbindung zwischen Kamera und Station prüfen; ab 0.2.0 sollte das selten sein. |
+| Log: `Akku-Bremse aktiv` | Irgendwo ist noch ein Live-Bild offen. Schließen, kurz warten, neu öffnen. |
+| VLC im Heimnetz geht seit 0.2.0 nicht mehr | `lan_access: true` setzen und die App neu starten. |
 
 ---
 
